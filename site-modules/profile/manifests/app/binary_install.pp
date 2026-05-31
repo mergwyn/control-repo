@@ -1,14 +1,15 @@
 # @summary Install a standalone binary or script from a URL, with optional stamping
 #
-# Downloads and installs a single binary or archive into a target directory.
-# Installation is skipped if the binary exists and the reported version matches.
-# Scripts can be stamped with the version string to allow idempotent updates.
+# Downloads and installs a single binary or script from a URL, or extracts one or more
+# binaries from a tarball or zip archive. Installation is skipped if the binary exists
+# and the reported version matches. Scripts can be stamped with the version string to
+# allow idempotent updates.
 #
 # @param version
 #   Expected version string used for idempotency checks.
 #
 # @param url
-#   HTTP(S) URL of the binary, script, or archive to download.
+#   HTTP(S) URL of the binary, script, tarball, or zip to download.
 #
 # @param binary
 #   Name of the binary/script to install (no path). Can be a single String or an Array
@@ -30,6 +31,14 @@
 #   Strings mapping one-to-one to `binary` when installing multiple binaries.
 #   Required when archive is not 'none'.
 #
+# @param zip
+#   Whether the download is a zip archive containing the binary/script.
+#
+# @param zip_extract
+#   Path inside the zip to extract. Can be a single String or an Array of
+#   Strings mapping one-to-one to `binary` when installing multiple binaries.
+#   If omitted when `zip` is true, the binary name is used as the path.
+#
 # @param env_vars
 #   Optional array of environment variables to pass to the `exec` command.
 #
@@ -40,14 +49,20 @@ define profile::app::binary_install (
   String[1]                                      $version,
   Stdlib::HTTPUrl                                $url,
   Variant[String[1], Array[String[1]]]           $binary,
-  String[1]                                      $version_cmd     = "echo ${version}",
-  Enum['none', 'tar.gz', 'zip']                  $archive         = 'none',
-  Stdlib::Absolutepath                           $install_dir     = '/usr/local/bin',
-  Optional[Variant[String[1], Array[String[1]]]] $archive_extract = undef,
-  Optional[Array[String[1]]]                     $env_vars        = undef,
-  Boolean                                        $stamp           = false,
+  String[1]                                      $version_cmd  = "echo ${version}",
+  Boolean                                        $tarball      = false,
+  Boolean                                        $zip          = false,
+  Stdlib::Absolutepath                           $install_dir  = '/usr/local/bin',
+  Optional[Variant[String[1], Array[String[1]]]] $tar_extract  = undef,
+  Optional[Variant[String[1], Array[String[1]]]] $zip_extract  = undef,
+  Optional[Array]                                $env_vars     = undef,
+  Boolean                                        $stamp        = false,
 ) {
-  # Normalize binary to an array.
+  if $tarball and $zip {
+    fail('tarball and zip cannot both be true')
+  }
+
+  # Normalize binary to array
   case $binary {
     Array[String[1]]: { $binaries = $binary }
     default:          { $binaries = [$binary] }
@@ -55,9 +70,13 @@ define profile::app::binary_install (
 
   $bins = $binaries.map |$b| { "${install_dir}/${b}" }
 
-  # Normalize archive_extract to an array when supplied.
-  if $archive_extract == undef {
-    $archive_extract_list = undef
+  if $tarball and $tar_extract == undef {
+    fail('tar_extract must be defined when tarball is true')
+  }
+
+  # Normalize tar_extract
+  if $tar_extract == undef {
+    $tar_extract_list = undef
   } else {
     case $archive_extract {
       Array[String[1]]: { $archive_extract_list = $archive_extract }
@@ -65,101 +84,83 @@ define profile::app::binary_install (
     }
   }
 
-  # Validate arguments.
-  if $archive != 'none' and $archive_extract_list == undef {
-    fail('archive_extract must be defined when archive is not none')
-  }
-
-  if $archive != 'none' and $archive_extract_list != undef and size($archive_extract_list) != size($binaries) {
-    fail('When installing multiple binaries from an archive, archive_extract must contain the same number of entries as binary')
-  }
-
-  if $archive == 'none' and size($binaries) > 1 {
-    fail('Installing multiple binaries is only supported when downloading an archive')
-  }
-
-  # Ensure required download/archive tools are available.
-  # package { 'curl':
-  #   ensure => installed,
-  # }
-
-  if $archive == 'zip' {
-    package { 'unzip':
-      ensure => installed,
+  # Normalize zip_extract — default to binary names if not specified
+  if $zip {
+    if $zip_extract == undef {
+      $zip_extract_list = $binaries
+    } else {
+      case $zip_extract {
+        Array[String[1]]: { $zip_extract_list = $zip_extract }
+        default:          { $zip_extract_list = [$zip_extract] }
+      }
     }
-
-    $install_require = [
-      Package['curl'],
-      Package['unzip'],
-    ]
   } else {
-    $install_require = Package['curl']
+    $zip_extract_list = undef
   }
 
-  # Build archive move commands.
-  if $archive != 'none' {
-    if $archive_extract_list == undef {
-      fail('archive_extract_list should never be undef here')
-    }
+  if $tarball and $tar_extract_list != undef and size($tar_extract_list) != size($binaries) {
+    fail('When installing multiple binaries from a tarball, tar_extract must have the same number of entries as binary')
+  }
 
-    $pairs = zip($binaries, $archive_extract_list)
+  if $zip and size($zip_extract_list) != size($binaries) {
+    fail('When installing multiple binaries from a zip, zip_extract must have the same number of entries as binary')
+  }
 
+  if ! $tarball and ! $zip and size($binaries) > 1 {
+    fail('Installing multiple binaries is only supported when downloading a tarball or zip')
+  }
+
+  # strip-components for tarballs with paths
+  if $tar_extract_list and $tar_extract_list[0] =~ /\// {
+    $strip_opt = '--strip-components=1'
+  } else {
+    $strip_opt = ''
+  }
+
+  # Build install command
+  if $tarball {
+    $pairs = zip($binaries, $tar_extract_list)
     $mv_lines = $pairs.map |$pair| {
       $bin_name  = $pair[0]
       $extract_p = $pair[1]
+      "chmod +x /tmp/${title}-extract/${extract_p}\n      mv -f /tmp/${title}-extract/${extract_p} ${install_dir}/${bin_name}"
+    }.join("\n      ")
 
-      @("END")
-        chmod +x "/tmp/${title}-extract/${extract_p}"
-        mv -f "/tmp/${title}-extract/${extract_p}" "${install_dir}/${bin_name}"
-        | END
-    }.join("\n")
+    $cmd = @("END")
+      set -e
+      mkdir -p /tmp/${title}-extract
+      curl -fsSL ${url} -o /tmp/${title}.tar.gz
+      tar -xzf /tmp/${title}.tar.gz -C /tmp/${title}-extract
+      ${mv_lines}
+      rm -rf /tmp/${title}.tar.gz /tmp/${title}-extract
+      END
+  } elsif $zip {
+    $pairs = zip($binaries, $zip_extract_list)
+    $mv_lines = $pairs.map |$pair| {
+      $bin_name  = $pair[0]
+      $extract_p = $pair[1]
+      "chmod +x /tmp/${title}-extract/${extract_p}\n      mv -f /tmp/${title}-extract/${extract_p} ${install_dir}/${bin_name}"
+    }.join("\n      ")
+
+    $cmd = @("END")
+      set -e
+      mkdir -p /tmp/${title}-extract
+      curl -fsSL ${url} -o /tmp/${title}.zip
+      unzip -o /tmp/${title}.zip -d /tmp/${title}-extract
+      ${mv_lines}
+      rm -rf /tmp/${title}.zip /tmp/${title}-extract
+      END
+  } else {
+    $bin = $bins[0]
+    $cmd = @("END")
+      set -e
+      curl -fsSL ${url} -o ${bin}.tmp
+      chmod +x ${bin}.tmp
+      mv -f ${bin}.tmp ${bin}
+      END
   }
 
-  # Build the install command.
-  case $archive {
-    'tar.gz': {
-      $cmd = @("END")
-        set -e
-        rm -rf "/tmp/${title}-extract"
-        mkdir -p "/tmp/${title}-extract"
-
-        curl -fsSL "${url}" -o "/tmp/${title}.tar.gz"
-        tar -xzf "/tmp/${title}.tar.gz" -C "/tmp/${title}-extract"
-
-        ${mv_lines}
-
-        rm -rf "/tmp/${title}.tar.gz" "/tmp/${title}-extract"
-        | END
-    }
-
-    'zip': {
-      $cmd = @("END")
-        set -e
-        rm -rf "/tmp/${title}-extract"
-        mkdir -p "/tmp/${title}-extract"
-
-        curl -fsSL "${url}" -o "/tmp/${title}.zip"
-        unzip -q "/tmp/${title}.zip" -d "/tmp/${title}-extract"
-
-        ${mv_lines}
-
-        rm -rf "/tmp/${title}.zip" "/tmp/${title}-extract"
-        | END
-    }
-
-    default: {
-      $bin = $bins[0]
-
-      $cmd = @("END")
-        set -e
-        curl -fsSL "${url}" -o "${bin}.tmp"
-        chmod +x "${bin}.tmp"
-        mv -f "${bin}.tmp" "${bin}"
-        | END
-    }
-  }
-
-  # If stamping, append the version string to each script.
+  # Stamping
   if $stamp {
     $binaries.each |$bname| {
       exec { "stamp-${title}-${bname}":
@@ -169,13 +170,20 @@ define profile::app::binary_install (
         require => Exec["install-${title}"],
       }
     }
-
-    $version_cmd_real = "tail -1 '${bins[0]}'"
+    $version_cmd_real = "tail -1 ${bins[0]}"
   } else {
     $version_cmd_real = $version_cmd
   }
 
-  # Ensure HOME exists in the exec environment unless explicitly supplied.
+  # Ensure unzip is available when needed
+  if $zip {
+    ensure_packages(['unzip'])
+    $install_require = [Package['curl'], Package['unzip']]
+  } else {
+    $install_require = [Package['curl']]
+  }
+
+  # Environment
   if $env_vars == undef {
     $exec_env = ['HOME=/root']
   } else {
@@ -193,9 +201,6 @@ define profile::app::binary_install (
     path        => ['/usr/bin', '/bin', $install_dir],
     require     => $install_require,
     environment => $exec_env,
-
-    # Skip installation if the primary binary exists and reports the
-    # requested version.
     unless      => @("END"),
       sh -c '
         if test -x "${bins[0]}"; then
