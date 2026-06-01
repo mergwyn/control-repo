@@ -55,7 +55,6 @@ lxd::preseed:
       driver: zfs
 
 
-
 profile::app::acme::email: "gary@%{trusted.domain}"
 profile::app::acme::domains:
   - "*.%{trusted.domain}"
