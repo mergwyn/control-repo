@@ -35,12 +35,16 @@ ntp::allow_subnets:
 defaults::vpn::servers:
   - "%{lookup('defaults::subnet')}.23"  # yankee
   - "%{lookup('defaults::subnet')}.24"  # zulu
+<<<<<<< HEAD
 defaults::vpn::gateway: "%{lookup('defaults::vpn::servers.1')}"
 defaults::vpn::nameservers:
   - 10.35.53.1  # TODO can this be extracted from the VPN server config secret?
 
 # K3s settings
 defaults::k3s::cluster_ip: "10.58.0.37"
+=======
+defaults::vpn_gateway: "%{lookup('defaults::vpn::servers.1')}"
+>>>>>>> ba878eb (Refactor VPN configuration to use lookup references)
 
 defaults::vpn::use_systemd_resolved: true
 profile::infrastructure::router::type: "privatvpn"
