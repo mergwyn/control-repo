@@ -12,6 +12,11 @@ class profile::platform::baseline::debian::virtual::kubernetes (
 
   case ($provider) {
     'k3s': {
+<<<<<<< HEAD
+=======
+      include profile::platform::baseline::debian::virtual::k3s::vpn_egress_routing
+
+>>>>>>> 7a5d1eb9 (Add VPN egress routing policy for k3s pods)
       # nfs client needed for some services/pods
       stdlib::ensure_packages (['nfs-common'], { ensure => present })
 
