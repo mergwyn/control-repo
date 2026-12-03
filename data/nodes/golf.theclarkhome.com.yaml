@@ -43,7 +43,9 @@ lxd::preseed:
       description: ""
       name: default
       driver: zfs
+
 profile::platform::baseline::debian::zfs::snapshotter::type: 'sanoid'
+profile::platform::baseline::debian::zfs::snapshotter::purge_unselected: true
 profile::platform::baseline::debian::zfs::snapshotter::settings:
   rpool/zfspv:
     snap: "no"
