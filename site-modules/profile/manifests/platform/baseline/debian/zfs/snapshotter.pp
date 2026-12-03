@@ -9,6 +9,36 @@ class profile::platform::baseline::debian::zfs::snapshotter (
   $group          = lookup('defaults::system_group')
   $adminemail     = lookup('defaults::adminemail')
 
+  $configdir      = "/etc/${type}"
+  $target_ini     = "${configdir}/pyznap.conf"
+
+  file { $configdir:
+    ensure  => directory,
+    owner   => $owner,
+    group   => $group,
+    require => Class['sssd'],
+  }
+  $default_settings = {
+    'default' => {
+      'frequent' => '4',
+      'hourly'   => '24',
+      'daily'    => '7',
+      'weekly'   => '4',
+      'monthly'  => '3',
+      'yearly'   => '0',
+    },
+    'rpool' => {
+      'snap'     => 'no',
+      'clean'    => 'yes',
+    },
+    'rpool/ROOT' => {
+      'snap' => 'yes',
+    },
+    'rpool/home' => {
+      'snap' => 'yes',
+    },
+  }
+
   case $type {
     'sanoid': {
       $datasets = $default_settings + $settings
@@ -18,8 +48,7 @@ class profile::platform::baseline::debian::zfs::snapshotter (
       cron::job { 'pyznap': ensure => absent }
 
       package { 'sanoid': ensure => installed }
-      -> file { '/etc/sanoid': ensure => directory }
-      -> file { '/etc/sanoid/sanoid.conf':
+      -> file { "${configdir}/sanoid.conf":
         ensure  => file,
         mode    => '0644',
         content => epp('profile/platform/baseline/debian/zfs/sanoid.conf.epp',
@@ -33,43 +62,14 @@ class profile::platform::baseline::debian::zfs::snapshotter (
     }
     'pyznap': {
       $codedir        = '/opt'
-      $target         = "${codedir}/pyznap"
-      $configdir      = '/etc/pyznap'
-      $target_ini     = "${configdir}/pyznap.conf"
       $link           = '/usr/local/bin/pyznap'
-
+      $target         = "${codedir}/pyznap"
       $venv           = "${target}/venv"
-      file { $configdir:
-        ensure  => directory,
-        owner   => $owner,
-        group   => $group,
-        require => Class['sssd'],
-      }
+
       $defaults = {
         path    => $target_ini,
         require => File[$configdir],
       }
-      $default_settings = {
-        'default' => {
-          'frequent' => '4',
-          'hourly'   => '24',
-          'daily'    => '7',
-          'weekly'   => '4',
-          'monthly'  => '3',
-          'yearly'   => '0',
-        },
-        'rpool' => {
-          'snap'     => 'no',
-          'clean'    => 'yes',
-        },
-        'rpool/ROOT' => {
-          'snap' => 'yes',
-        },
-        'rpool/home' => {
-          'snap' => 'yes',
-        },
-      }
-
       inifile::create_ini_settings($default_settings + $settings, $defaults)      file { $target:
         ensure  => directory,
         owner   => $owner,
