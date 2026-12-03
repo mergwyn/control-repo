@@ -9,39 +9,6 @@ class profile::platform::baseline::debian::zfs::snapshotter (
   $group          = lookup('defaults::system_group')
   $adminemail     = lookup('defaults::adminemail')
 
-  file { $configdir:
-    ensure  => directory,
-    owner   => $owner,
-    group   => $group,
-    require => Class['sssd'],
-  }
-  $defaults = {
-    path    => $target_ini,
-    require => File[$configdir],
-  }
-
-  $default_settings = {
-    'default' => {
-      'frequent' => '4',
-      'hourly'   => '24',
-      'daily'    => '7',
-      'weekly'   => '4',
-      'monthly'  => '3',
-      'yearly'   => '0',
-    },
-    'rpool' => {
-      'snap'     => 'no',
-      'clean'    => 'yes',
-    },
-    'rpool/ROOT' => {
-      'snap' => 'yes',
-    },
-    'rpool/home' => {
-      'snap' => 'yes',
-    },
-  }
-  inifile::create_ini_settings($default_settings + $settings, $defaults)
-
   case $type {
     'sanoid': {
       $datasets = $default_settings + $settings
@@ -72,8 +39,38 @@ class profile::platform::baseline::debian::zfs::snapshotter (
       $link           = '/usr/local/bin/pyznap'
 
       $venv           = "${target}/venv"
+      file { $configdir:
+        ensure  => directory,
+        owner   => $owner,
+        group   => $group,
+        require => Class['sssd'],
+      }
+      $defaults = {
+        path    => $target_ini,
+        require => File[$configdir],
+      }
+      $default_settings = {
+        'default' => {
+          'frequent' => '4',
+          'hourly'   => '24',
+          'daily'    => '7',
+          'weekly'   => '4',
+          'monthly'  => '3',
+          'yearly'   => '0',
+        },
+        'rpool' => {
+          'snap'     => 'no',
+          'clean'    => 'yes',
+        },
+        'rpool/ROOT' => {
+          'snap' => 'yes',
+        },
+        'rpool/home' => {
+          'snap' => 'yes',
+        },
+      }
 
-      file { $target:
+      inifile::create_ini_settings($default_settings + $settings, $defaults)      file { $target:
         ensure  => directory,
         owner   => $owner,
         group   => $group,
