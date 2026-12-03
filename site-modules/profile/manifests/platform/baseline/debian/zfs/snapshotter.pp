@@ -51,8 +51,7 @@ class profile::platform::baseline::debian::zfs::snapshotter (
       -> file { "${configdir}/sanoid.conf":
         ensure  => file,
         mode    => '0644',
-        content => epp('profile/platform/baseline/debian/zfs/sanoid.conf.epp',
-                        { datasets => $datasets, keymap => $keymap }),
+        content => epp('profile/sanoid.conf.epp', { datasets => $datasets, keymap => $keymap }),
       }
       ~> service { 'sanoid.timer':
         ensure => running,
