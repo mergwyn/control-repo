@@ -5,13 +5,13 @@
 <%= pick($keymap[$k], $k) %> = <%= $v %>
 <% } -%>
 frequent_period = 15
-recursive = yes
 
 <% $datasets.filter |$ds, $_| { $ds != 'default' }.each |$ds, $opts| { -%>
 [<%= $ds %>]
 use_template = default
+<% unless 'recursive' in $opts { -%>
+recursive = yes
+<% } -%>
 <% $opts.each |$k, $v| { -%>
 <%= pick($keymap[$k], $k) %> = <%= $v %>
-<% } -%>
-
 <% } -%>
