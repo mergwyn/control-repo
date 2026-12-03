@@ -43,7 +43,7 @@ lxd::preseed:
       description: ""
       name: default
       driver: zfs
-
+profile::platform::baseline::debian::zfs::snapshotter: 'sanoid'
 profile::platform::baseline::debian::zfs::snapshotter::settings:
   rpool/zfspv:
     snap: "no"
