@@ -58,7 +58,7 @@ class profile::platform::baseline::debian::zfs::snapshotter (
         enable => true,
       }
       package { 'zfs-auto-snapshot': ensure => absent }
-      cron::job { 'pyznap': ensure => absent }
+      file { '/etc/cron.d/pyznap': ensure => absent }
       # TODO more cleanup?
       # file { $link:
       #
