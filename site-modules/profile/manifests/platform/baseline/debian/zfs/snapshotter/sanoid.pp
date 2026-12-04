@@ -1,8 +1,17 @@
 class profile::platform::baseline::debian::zfs::snapshotter::sanoid (
   Enum['present', 'disabled', 'absent'] $ensure,
-  Hash $datasets,
+  Boolean                               $adopt_script = false,
+  Hash                                  $datasets,
 ) {
   $keymap = { 'snap' => 'autosnap', 'clean' => 'autoprune', 'frequent' => 'frequently' }
+
+  file { '/usr/local/sbin/adopt-pyznap-snapshots':
+    ensure => $adopt_script ? { true => 'file', default => absent },
+    owner  => 'root',
+    group  => 'root',
+    mode   => '0750',
+    source => 'puppet:///modules/profile/zfs/adopt-pyznap-snapshots.sh',
+  }
 
   case $ensure {
     'present': {
@@ -31,5 +40,6 @@ class profile::platform::baseline::debian::zfs::snapshotter::sanoid (
       -> file { '/etc/sanoid/sanoid.conf': ensure => absent }
       -> package { 'sanoid': ensure => purged }
     }
+    default: {}
   }
 }

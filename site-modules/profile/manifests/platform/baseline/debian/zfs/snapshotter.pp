@@ -1,10 +1,9 @@
 # @summary zfs snapshotter selection; unselected snapshotters are disabled or removed
 class profile::platform::baseline::debian::zfs::snapshotter (
-  Enum['pyznap', 'sanoid', 'zfs-auto-snapshot', 'none'] $type = 'pyznap',
-  Hash    $settings         = {},
-  Boolean $purge_unselected = false,
-) {
-  $default_settings = {
+  Enum['pyznap', 'sanoid', 'none'] $type             = 'pyznap',
+  Array[Enum['pyznap', 'sanoid']]  $standby          = [],
+  Hash                             $settings         = {},
+  Hash                             $default_settings = {
     'default' => {
       'frequent' => '4',
       'hourly'   => '24',
@@ -24,22 +23,31 @@ class profile::platform::baseline::debian::zfs::snapshotter (
       'snap' => 'yes',
     },
   }
-  $datasets = $default_settings + $settings
-
-  $unselected = $purge_unselected ? {
-    true    => 'absent',
-    default => 'disabled',
+) {
+  if $type in $standby {
+    fail("snapshotter type '${type}' cannot also be in standby")
   }
 
+  $datasets = $default_settings + $settings
+  # present if selected, disabled if staged in standby, otherwise absent
+
+  $pyznap_state = $type ? {
+    'pyznap' => 'present',
+    default  => 'pyznap' in $standby ? { true => 'disabled', default => 'absent' },
+  }
+  $sanoid_state = $type ? {
+    'sanoid' => 'present',
+    default  => 'sanoid' in $standby ? { true => 'disabled', default => 'absent' },
+  }
+
+  $adopt_script = ($sanoid_state != 'absent') and ($pyznap_state != 'absent')
   class { 'profile::platform::baseline::debian::zfs::snapshotter::pyznap':
-    ensure   => $type ? { 'pyznap' => 'present', default => $unselected },
+    ensure   => $pyznap_state,
     datasets => $datasets,
   }
   class { 'profile::platform::baseline::debian::zfs::snapshotter::sanoid':
-    ensure   => $type ? { 'sanoid' => 'present', default => $unselected },
-    datasets => $datasets,
-  }
-  class { 'profile::platform::baseline::debian::zfs::snapshotter::zfs_auto_snapshot':
-    ensure => $type ? { 'zfs-auto-snapshot' => 'present', default => $unselected },
+    ensure       => $sanoid_state,
+    datasets     => $datasets,
+    adopt_script => $adopt_script,
   }
 }
