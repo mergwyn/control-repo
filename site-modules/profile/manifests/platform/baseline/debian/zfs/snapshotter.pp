@@ -1,105 +1,53 @@
-# @summary zfs snappshotter install and configuration
-#
+# @summary zfs snapshotter selection; unselected snapshotters are disabled or removed
 class profile::platform::baseline::debian::zfs::snapshotter (
-  String $type   = 'pyznap',
-  Hash $settings = {},
+  Enum['pyznap', 'sanoid', 'none'] $type             = 'pyznap',
+  Array[Enum['pyznap', 'sanoid']]  $standby          = [],
+  Hash                             $settings         = {},
+  Hash                             $default_settings = {
+    'default' => {
+      'frequent' => '4',
+      'hourly'   => '24',
+      'daily'    => '7',
+      'weekly'   => '4',
+      'monthly'  => '3',
+      'yearly'   => '0',
+    },
+    'rpool' => {
+      'snap'  => 'no',
+      'clean' => 'yes',
+    },
+    'rpool/ROOT' => {
+      'snap' => 'yes',
+    },
+    'rpool/home' => {
+      'snap' => 'yes',
+    },
+  }
 ) {
-  case $type {
-    'pyznap': {
-      $codedir        = '/opt'
-      $target         = "${codedir}/pyznap"
-      $configdir      = '/etc/pyznap'
-      $target_ini     = "${configdir}/pyznap.conf"
-      $link           = '/usr/local/bin/pyznap'
+  if $type in $standby {
+    fail("snapshotter type '${type}' cannot also be in standby")
+  }
 
-      $venv           = "${target}/venv"
+  $datasets = $default_settings + $settings
+  # present if selected, disabled if staged in standby, otherwise absent
 
-      $owner          = lookup('defaults::system_user')
-      $group          = lookup('defaults::system_group')
-      $adminemail     = lookup('defaults::adminemail')
+  $pyznap_state = $type ? {
+    'pyznap' => 'present',
+    default  => 'pyznap' in $standby ? { true => 'disabled', default => 'absent' },
+  }
+  $sanoid_state = $type ? {
+    'sanoid' => 'present',
+    default  => 'sanoid' in $standby ? { true => 'disabled', default => 'absent' },
+  }
 
-      file { $target:
-        ensure  => directory,
-        owner   => $owner,
-        group   => $group,
-        require => Class['sssd'],
-      }
-      -> python::pyvenv { $venv: # install dependencies
-        ensure     => present,
-        version    => 'system',
-        systempkgs => true,
-        owner      => $owner,
-        group      => $group,
-        require    => File[$target],
-      }
-      -> python::pip { $type:
-        ensure       => '1.6.0',
-        pkgname      => $type,
-        pip_provider => 'pip',
-        virtualenv   => $venv,
-        owner        => $owner,
-        group        => $group,
-        timeout      => 1800,
-      }
-
-      file { $link:
-        ensure    => 'link',
-        target    => "${venv}/bin/pyznap",
-        subscribe => File[$venv],
-      }
-
-      file { $configdir:
-        ensure  => directory,
-        owner   => $owner,
-        group   => $group,
-        require => Class['sssd'],
-      }
-      $defaults = {
-        path    => $target_ini,
-        require => File[$configdir],
-      }
-      $default_settings = {
-        'default' => {
-          'frequent' => '4',
-          'hourly'   => '24',
-          'daily'    => '7',
-          'weekly'   => '4',
-          'monthly'  => '3',
-          'yearly'   => '0',
-        },
-        'rpool' => {
-          'snap'     => 'no',
-          'clean'    => 'yes',
-        },
-        'rpool/ROOT' => {
-          'snap' => 'yes',
-        },
-        'rpool/home' => {
-          'snap' => 'yes',
-        },
-      }
-      inifile::create_ini_settings($default_settings + $settings, $defaults)
-
-      cron::job { 'pyznap':
-        user        => root,
-        minute      => '*/15',
-        environment => ['PATH="/usr/bin:/bin:/usr/sbin:/sbin:/usr/sbin:/usr/local/bin"'],
-        command     => '/opt/pyznap/venv/bin/pyznap snap >> /var/log/pyznap.log 2>&1',
-      }
-
-      logrotate::rule { 'pyznap':
-        path         => '/var/log/pyznap.log',
-        rotate       => 7,
-        rotate_every => 'day',
-      }
-
-      package { 'zfs-auto-snapshot': ensure => absent }
-    }
-
-    'zfs-auto-snapshot': {
-      package { 'zfs-auto-snapshot': }
-    }
-    default: {
-    }
+  $adopt_script = ($sanoid_state != 'absent') and ($pyznap_state != 'absent')
+  class { 'profile::platform::baseline::debian::zfs::snapshotter::pyznap':
+    ensure   => $pyznap_state,
+    datasets => $datasets,
+  }
+  class { 'profile::platform::baseline::debian::zfs::snapshotter::sanoid':
+    ensure       => $sanoid_state,
+    datasets     => $datasets,
+    adopt_script => $adopt_script,
   }
 }

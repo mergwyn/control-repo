@@ -61,6 +61,7 @@ lxd::preseed:
 
 profile::app::kopia::maintenance: false
 
+profile::platform::baseline::debian::zfs::snapshotter::standby: ['sanoid']
 profile::platform::baseline::debian::zfs::snapshotter::settings:
   rpool/zfspv:
     snap: "no"
