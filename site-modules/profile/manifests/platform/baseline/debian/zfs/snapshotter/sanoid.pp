@@ -18,10 +18,14 @@ class profile::platform::baseline::debian::zfs::snapshotter::sanoid (
       ensure => stopped,
       enable => false,
     }
-    -> file { '/etc/sanoid/sanoid.conf': ensure => absent }
+    -> file { ['/etc/sanoid/sanoid.conf','/etc/sanoid'] : ensure => absent }
     -> package { 'sanoid': ensure => purged }
   } else {
     package { 'sanoid': ensure => installed }
+    -> file { '/etc/sanoid/:
+      ensure => directory,
+      mode   => '0755',
+    }
     -> file { '/etc/sanoid/sanoid.conf':
       ensure  => file,
       mode    => '0644',
