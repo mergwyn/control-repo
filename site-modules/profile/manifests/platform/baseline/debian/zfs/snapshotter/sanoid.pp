@@ -22,7 +22,7 @@ class profile::platform::baseline::debian::zfs::snapshotter::sanoid (
     -> package { 'sanoid': ensure => purged }
   } else {
     package { 'sanoid': ensure => installed }
-    -> file { '/etc/sanoid/:
+    -> file { '/etc/sanoid/':
       ensure => directory,
       mode   => '0755',
     }
