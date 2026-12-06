@@ -5,12 +5,13 @@ retry=3
 times=true
 confirmbigdeletes=false
 logfile=unison.log
-ignore = BelowPath .zfs
+
+ignore = BelowPath .cache
 ignore = BelowPath .recycle
 ignore = BelowPath .Trash
-ignore = BelowPath .cache
+ignore = BelowPath .zfs
 ignore = BelowPath Network Trash Folder
-ignore = Path .AppleDouble
-ignore = Name .DS_Store
 ignore = Name ._.DS_Store
 ignore = Name .*.swp
+ignore = Name .DS_Store
+ignore = Path .AppleDouble
