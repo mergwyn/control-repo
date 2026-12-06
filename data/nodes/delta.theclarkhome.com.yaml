@@ -83,11 +83,12 @@ profile::app::kopia::snaps:
   - /srv/public
   - /srv/src
 
+profile::platform::baseline::debian::zfs::snapshotter::type: 'pyznap'
 profile::platform::baseline::debian::zfs::snapshotter::standby: ['sanoid']
 profile::platform::baseline::debian::zfs::snapshotter::settings:
   rpool/zfspv:
     snap: "no"
-  srv:
+  srv: # TODO not needed for sanoid, remove whe pyznap depracated
     frequent: 4
     hourly: 24
     daily: 7
@@ -105,7 +106,8 @@ profile::platform::baseline::debian::zfs::snapshotter::settings:
     snap: "yes"
     monthly: 0
     weekly: 0
-
+  srv/src:
+    snap: "yes"
 # kopia client
 profile::app::kopia::backup_files_exclude:
   "/":
