@@ -50,4 +50,16 @@ class profile::platform::baseline::debian::zfs::snapshotter (
     datasets     => $datasets,
     adopt_script => $adopt_script,
   }
+
+  $apt_hook = $type ? {
+    'pyznap' => 'DPkg::Pre-Invoke {"if [ -x /usr/local/bin/pyznap ]; then /usr/local/bin/pyznap snap || true; fi"};',
+    'sanoid' => 'DPkg::Pre-Invoke {"if [ -x /usr/sbin/sanoid ]; then /usr/sbin/sanoid --take-snapshots || true; fi"};',
+    default  => undef,
+  }
+
+  file { '/etc/apt/apt.conf.d/80-zfs-snapshot':
+    ensure  => $apt_hook ? { undef => absent, default => file },
+    content => "${apt_hook}\n",
+    mode    => '0644',
+  }
 }
