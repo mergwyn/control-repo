@@ -83,7 +83,6 @@ profile::app::kopia::snaps:
   - /srv/public
   - /srv/src
 
-profile::platform::baseline::debian::zfs::snapshotter::standby: ['pyznap']
 profile::platform::baseline::debian::zfs::snapshotter::settings:
   rpool/zfspv:
     snap: "no"
