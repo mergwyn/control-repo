@@ -1,6 +1,6 @@
 # @summary zfs snapshotter selection; unselected snapshotters are disabled or removed
 class profile::platform::baseline::debian::zfs::snapshotter (
-  Enum['pyznap', 'sanoid', 'none'] $type             = 'pyznap',
+  Enum['pyznap', 'sanoid', 'none'] $type             = 'sanoid',
   Array[Enum['pyznap', 'sanoid']]  $standby          = [],
   Hash                             $settings         = {},
   Hash                             $default_settings = {
