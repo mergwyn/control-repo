@@ -33,6 +33,10 @@ hierarchy:
     path: "virtual/%{facts.virtual}_%{facts.os.name}.yaml"
   - name: "Network driver class"
     path: "network/%{facts.network_driver_class}.yaml"
+  - name: "ZFS settings"
+    paths:
+      - "zfs/%{facts.zfs_version}.yaml"
+      - "zfs/common.yaml"
   - name: "osfamily/major release"
     paths:
       - "os/%{facts.os.family}/%{facts.os.release.major}.yaml"

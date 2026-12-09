@@ -1,58 +1,64 @@
-# @summary zfs snapshotter selection; unselected snapshotters are disabled or removed
+# @summary Selects the ZFS snapshotter; unselected snapshotters are disabled or removed.
+#
+# @param type
+#   Snapshotter in use: 'sanoid', or 'none' to remove it.
+# @param standby
+#   Placeholder for staging a future snapshotter cutover. Listing 'sanoid'
+#   here installs it with the timer stopped.
+# @param templates
+#   Named retention templates. Keys are retention settings, for example hourly or daily.
+# @param datasets
+#   ZFS datasets to manage. Listing a dataset enables snapshots for it. Optional keys:
+#   `template` (default 'default'), `snap` (default true), `clean` (default true),
+#   `recursive` (default true). Any retention key overrides the template value.
+#
+# @example Hiera data (deep merged)
+#   profile::platform::baseline::debian::zfs::snapshotter::datasets:
+#     rpool/home:
+#       monthly: 12
 class profile::platform::baseline::debian::zfs::snapshotter (
-  Enum['pyznap', 'sanoid', 'none'] $type             = 'sanoid',
-  Array[Enum['pyznap', 'sanoid']]  $standby          = [],
-  Hash                             $settings         = {},
-  Hash                             $default_settings = {
-    'default' => {
-      'frequent' => '4',
-      'hourly'   => '24',
-      'daily'    => '7',
-      'weekly'   => '4',
-      'monthly'  => '3',
-      'yearly'   => '0',
-    },
-    'rpool' => {
-      'snap'  => 'no',
-      'clean' => 'yes',
-    },
-    'rpool/ROOT' => {
-      'snap' => 'yes',
-    },
-    'rpool/home' => {
-      'snap' => 'yes',
-    },
-  }
+  Hash[String[1], Hash[String[1], Integer[0]]] $templates,
+  Hash[String[1], Struct[{
+    Optional['template']  => String[1],
+    Optional['snap']      => Boolean,
+    Optional['clean']     => Boolean,
+    Optional['recursive'] => Boolean,
+    Optional['frequent']  => Integer[0],
+    Optional['hourly']    => Integer[0],
+    Optional['daily']     => Integer[0],
+    Optional['weekly']    => Integer[0],
+    Optional['monthly']   => Integer[0],
+    Optional['yearly']    => Integer[0],
+  }]] $datasets,
+  Enum['sanoid', 'none'] $type    = 'sanoid',
+  Array[Enum['sanoid']]  $standby = [],  # This is just a placeholder for the future.
 ) {
   if $type in $standby {
     fail("snapshotter type '${type}' cannot also be in standby")
   }
 
-  $datasets = $default_settings + $settings
-  # present if selected, disabled if staged in standby, otherwise absent
+  $control = ['template', 'snap', 'clean', 'recursive']
 
-  $pyznap_state = $type ? {
-    'pyznap' => 'present',
-    default  => 'pyznap' in $standby ? { true => 'disabled', default => 'absent' },
-  }
+  $effective = $datasets.map |String $ds, Hash $cfg| {
+    $tmpl = $cfg['template'].lest || { 'default' }
+    unless $tmpl in $templates {
+      fail("${ds}: unknown snapshot template '${tmpl}'")
+    }
+    [$ds, {
+      'template'  => $tmpl,
+      'snap'      => $cfg['snap'].lest || { true },
+      'clean'     => $cfg['clean'].lest || { true },
+      'recursive' => $cfg['recursive'].lest || { true },
+      'overrides' => $cfg.filter |$k, $v| { !($k in $control) },
+    }]
+  }.convert_to(Hash)
+
   $sanoid_state = $type ? {
     'sanoid' => 'present',
     default  => 'sanoid' in $standby ? { true => 'disabled', default => 'absent' },
   }
 
-  $adopt_script = ($sanoid_state != 'absent') and ($pyznap_state != 'absent')
-  class { 'profile::platform::baseline::debian::zfs::snapshotter::pyznap':
-    ensure   => $pyznap_state,
-    datasets => $datasets,
-  }
-  class { 'profile::platform::baseline::debian::zfs::snapshotter::sanoid':
-    ensure       => $sanoid_state,
-    datasets     => $datasets,
-    adopt_script => $adopt_script,
-  }
-
   $apt_hook = $type ? {
-    'pyznap' => 'DPkg::Pre-Invoke {"if [ -x /usr/local/bin/pyznap ]; then /usr/local/bin/pyznap snap || true; fi"};',
     'sanoid' => 'DPkg::Pre-Invoke {"if [ -x /usr/sbin/sanoid ]; then /usr/sbin/sanoid --take-snapshots || true; fi"};',
     default  => undef,
   }
@@ -61,5 +67,11 @@ class profile::platform::baseline::debian::zfs::snapshotter (
     ensure  => $apt_hook ? { undef => absent, default => file },
     content => "${apt_hook}\n",
     mode    => '0644',
+  }
+
+  class { 'profile::platform::baseline::debian::zfs::snapshotter::sanoid':
+    ensure    => $sanoid_state,
+    templates => $templates,
+    datasets  => $effective,
   }
 }

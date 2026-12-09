@@ -70,6 +70,7 @@ profile::platform::baseline::debian::virtual::lxd::scrape_check_exclude:
   - k3s-2
   - k3s-3
 
+# kopia
 profile::app::kopia::trigger::order: 10
 
 profile::app::kopia::maintenance: true
@@ -83,32 +84,19 @@ profile::app::kopia::snaps:
   - /srv/public
   - /srv/src
 
-profile::platform::baseline::debian::zfs::snapshotter::settings:
-  rpool/zfspv:
-    snap: "no"
-  srv: # TODO not needed for sanoid, remove whe pyznap depracated
-    frequent: 4
-    hourly: 24
-    daily: 7
-    weekly: 4
-    monthly: 3
-    yearly: 0
-    snap: "no"
-    clean: "yes"
-  rpool/home:
-    snap: "yes"
-  srv/media:
-    monthly: 0
-    snap: "yes"
-  srv/media/humax:
-    snap: "yes"
-    monthly: 0
-    weekly: 0
-  srv/src:
-    snap: "yes"
-# kopia client
 profile::app::kopia::backup_files_exclude:
   "/":
     - "*.cloudf"
   "/home":
     - "gary/odrive/Amazon Cloud Drive/Pictures"
+
+# zfs snapshotter
+profile::platform::baseline::debian::zfs::snapshotter::datasets:
+  rpool/zfspv:
+    snap: false
+  srv/media:
+    template: media
+  srv/media/humax:
+    template: humax
+  srv/src:
+    snap: true

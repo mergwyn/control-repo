@@ -1,0 +1,39 @@
+---
+# Common zfs settings
+lookup_options:
+  profile::platform::baseline::debian::zfs::snapshotter::templates:
+    merge:
+      strategy: deep
+      knockout_prefix: '--'
+  profile::platform::baseline::debian::zfs::snapshotter::datasets:
+    merge:
+      strategy: deep
+      knockout_prefix: '--'
+
+profile::platform::baseline::debian::zfs::snapshotter::templates:
+  default:
+    hourly: 24
+    daily: 7
+    weekly: 4
+    monthly: 3
+    yearly: 0
+  media:
+    hourly: 24
+    daily: 7
+    weekly: 4
+    monthly: 0
+    yearly: 0
+  humax:
+    hourly: 24
+    daily: 7
+    weekly: 0
+    monthly: 0
+    yearly: 0
+
+profile::platform::baseline::debian::zfs::snapshotter::datasets:
+  rpool:
+    snap: false
+  rpool/ROOT: {}
+  rpool/home: {}
+  rpool/zfspv:
+    snap: false
