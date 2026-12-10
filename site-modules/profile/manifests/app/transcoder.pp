@@ -7,6 +7,7 @@ class profile::app::transcoder {
   include profile::app::git
   include profile::app::scripts
   include profile::app::sickbeard_automator
+  include profile::app::humax_sync
 
   stdlib::ensure_packages (['nfs-common'], { ensure => present })
 
@@ -33,4 +34,3 @@ class profile::app::transcoder {
                 | EOT
   }
 }
-# vim: sw=2:ai:nu expandtab

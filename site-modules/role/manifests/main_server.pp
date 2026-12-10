@@ -23,6 +23,6 @@ class role::main_server {
   #include profile::app::speedtest
   include profile::app::sssd
   include profile::app::timemachine
-  #include profile::app::transcoder
+  include profile::app::transcoder
   include profile::app::unison
 }
