@@ -106,7 +106,7 @@ class profile::app::humax_sync (
       ensure  => present,
       content => $timer_content,
       enable  => true,
-      active  => false,  # for testing onky
+      active  => true,
       require => Systemd::Unit_file['humax-sync.service'],
     }
   } else {
