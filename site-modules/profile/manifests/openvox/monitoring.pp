@@ -31,31 +31,15 @@ class profile::openvox::monitoring {
     require => File[$metrics_dir],
   }
 
-  $_timer = @("EOT")
-    [Timer]
-    OnBootSec=5min
-    OnUnitActiveSec=5min
-
-    [Install]
-    WantedBy=timers.target
-    | EOT
-
-  $_service = @("EOT")
-    [Service]
-    Type=oneshot
-    User=root
-    ExecStart=${script}
-
-    [Install]
-    WantedBy=multi-user.target
-    | EOT
-
-  systemd::timer { 'openvox-prometheus.timer':
-    ensure          => present,
-    active          => true,
-    enable          => true,
-    timer_content   => $_timer,
-    service_content => $_service,
-    require         => File[$script],
+  systemd::timer_wrapper { 'openvox-prometheus':
+    ensure            => present,
+    command           => $script,
+    user              => 'root',
+    on_boot_sec       => '5min',
+    on_unit_active_sec => '5min',
+    service_overrides => {
+      'Type' => 'oneshot',
+    },
+    require           => File[$script],
   }
 }
