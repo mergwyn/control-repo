@@ -1,0 +1,3 @@
+secrets::bws::puppet_token: unit-test-token
+profile::app::zabbix::agent::enabled: false
+puppet::puppet_server: puppet.example.com

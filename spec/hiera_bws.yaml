@@ -1,0 +1,9 @@
+version: 5
+
+defaults:
+  datadir: hiera_bws_data
+  data_hash: yaml_data
+
+hierarchy:
+  - name: Test BWS token
+    path: data.yaml

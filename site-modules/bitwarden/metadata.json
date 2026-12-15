@@ -1,0 +1,9 @@
+{
+  "name": "mergwyn-bitwarden",
+  "version": "0.1.0",
+  "author": "mergwyn",
+  "summary": "OpenVox functions for Bitwarden Secrets Manager",
+  "license": "Apache-2.0",
+  "source": "https://github.com/mergwyn/control-repo",
+  "dependencies": []
+}
