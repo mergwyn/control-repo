@@ -25,7 +25,7 @@ class profile::app::humax_sync (
   String                    $first_run_delay      = '5min',
   String                    $interval             = '30min',
 ) {
-
+# TODO add support for etc/default/humax-scan
   $bindir = '/usr/local/bin'
   $file_ensure = $ensure ? {
     'present' => 'file',

@@ -31,7 +31,7 @@ class profile::app::transcoder {
                 Restart=on-failure
                 RestartSec=5
                 Type=simple
-                ExecStart=${bindir}/bin/humax-scan
+                ExecStart=${bindir}/humax-scan
                 TimeoutStopSec=20
                 StartLimitInterval=60s
                 StartLimitBurst=3
