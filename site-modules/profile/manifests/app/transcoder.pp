@@ -11,8 +11,15 @@ class profile::app::transcoder {
 
   stdlib::ensure_packages (['nfs-common'], { ensure => present })
 
+  $bindir = '/usr/local/bin'
+  file { "${bindir}/humax-scan":
+    ensure => file,
+    source => 'puppet:///modules/profile/humax/humax-scan',
+    mode   => '0555',
+  }
+
   #setup systemd entry
-  systemd::unit_file { 'humaxscan.service':
+  systemd::unit_file { 'humax-scan.service':
     enable  => true,
     active  => true,
     content => @("EOT"),
@@ -24,7 +31,7 @@ class profile::app::transcoder {
                 Restart=on-failure
                 RestartSec=5
                 Type=simple
-                ExecStart=${scriptdir}/bin/humaxscan
+                ExecStart=${bindir}/bin/humax-scan
                 TimeoutStopSec=20
                 StartLimitInterval=60s
                 StartLimitBurst=3

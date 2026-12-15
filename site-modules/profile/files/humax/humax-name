@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+"""humax-name - print the library-relative output name for a Humax recording.
+
+Usage: humax-name [-n] [-v | -vv] [--root DIR] RECORDING.ts
+
+Prints one line on stdout, without extension, for example:
+    TV/Some Show (2019)/Some Show (2019) - S01E02 - Episode Title
+    Films/Some Film (1953)
+
+Exit status:
+    0  name printed
+    2  no confident match (caller keeps the Humax name)
+    3  lookup failed, for example Sonarr is down (caller retries next run)
+
+Quiet by default: the only output is the name, plus one stderr line when the
+exit status is not 0. -v (or DEBUG_MATCH=1) adds match detail on stderr; -vv adds more (the full
+.hmt text, Sonarr API calls and more candidates).
+-n never adds a series to Sonarr. Nothing is ever written to the Humax.
+
+Environment: SONARR_URL, SONARR_API_KEY, SONARR_ROOT_FOLDER,
+SONARR_QUALITY_PROFILE_ID, HUMAX_DIR, FILMS_FOLDER, MIN_SCORE, DEBUG_MATCH.
+"""
+import argparse
+import difflib
+import json
+import os
+import re
+import struct
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
+SONARR_URL = os.environ.get("SONARR_URL", "http://localhost:8989").rstrip("/")
+API_KEY = os.environ.get("SONARR_API_KEY", "")
+ROOT_FOLDER = os.environ.get("SONARR_ROOT_FOLDER", "/data/humax/TV")
+QUALITY_PROFILE_ID = int(os.environ.get("SONARR_QUALITY_PROFILE_ID", "1"))
+FILMS_FOLDER = os.environ.get("FILMS_FOLDER", "0 Films")
+MIN_SCORE = float(os.environ.get("MIN_SCORE", "0.4"))
+UK_TZ = ZoneInfo("Europe/London")
+
+verbose = 0
+
+
+class NoMatch(Exception):
+    """No confident name: the caller keeps the Humax name."""
+
+
+class Retry(Exception):
+    """Lookup failed: the caller should try again on a later run."""
+
+
+def debug(msg, level=1):
+    if verbose >= level:
+        print(f"humax-name: {msg}", file=sys.stderr)
+
+
+def sanitize(name, default):
+    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", name)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" .")
+    return cleaned or default
+
+
+# ---- Humax .hmt -------------------------------------------------------------
+def read_hmt(ts_path):
+    try:
+        with open(os.path.splitext(ts_path)[0] + ".hmt", "rb") as f:
+            return f.read()
+    except OSError:
+        return b""
+
+
+def printable(data, min_len):
+    pattern = rb"[\x20-\x7e\xa0-\xff]{%d,}" % min_len
+    return " ".join(s.decode("latin-1") for s in re.findall(pattern, data))
+
+
+def recording_date(ts_path, hmt):
+    """(YYYY-MM-DD, source) from the file name, the .hmt start time, then mtime."""
+    m = re.search(r"(\d{4})[-_]?(\d{2})[-_]?(\d{2})", os.path.basename(ts_path))
+    if m:
+        debug(f"date from the file name: {m[0]}")
+        return f"{m[1]}-{m[2]}-{m[3]}", "filename"
+    if len(hmt) >= 0x0284:
+        start = struct.unpack_from("<I", hmt, 0x0280)[0]
+        when = datetime.fromtimestamp(start, tz=timezone.utc)
+        usable = 1104537600 <= start <= 2145916800
+        debug(f".hmt start time at 0x0280: {start} = {when:%Y-%m-%d %H:%M} UTC, "
+              f"{when.astimezone(UK_TZ):%Y-%m-%d %H:%M} UK"
+              + ("" if usable else " (outside 2005-2038, ignored)"))
+        if usable:
+            return when.astimezone(UK_TZ).strftime("%Y-%m-%d"), "hmt"
+    else:
+        debug(f".hmt has no start time ({len(hmt)} bytes)")
+    try:
+        dt = datetime.fromtimestamp(os.path.getmtime(ts_path), tz=timezone.utc).astimezone(UK_TZ)
+        debug(f"date from the file's mtime: {dt:%Y-%m-%d %H:%M} UK")
+        return dt.strftime("%Y-%m-%d"), "mtime"
+    except OSError:
+        return None, "none"
+
+
+# ---- Films ------------------------------------------------------------------
+def clean_film_stem(raw):
+    """Strip Humax date/time suffixes, a trailing (year) and sequence numbers."""
+    stem = re.sub(r"[_ -]\d{8}[_ -]\d{4,6}$", "", raw).strip()
+    stem = re.sub(r"\s+\(\d{4}\)$", "", stem).strip()
+    stem = re.sub(r"[_ -]\d{1,2}$", "", stem).strip()
+    return sanitize(stem, "Film")
+
+
+def film_synopsis(hmt):
+    if len(hmt) > 0x0617:
+        text = printable(hmt[0x0617:], 8)
+        if text:
+            return text
+    return printable(hmt, 15)
+
+
+def release_year(synopsis):
+    """A four-digit year, only if the synopsis clearly states one."""
+    if not synopsis:
+        return None
+    max_year = datetime.now(timezone.utc).astimezone(UK_TZ).year + 1
+
+    m = re.search(r"\((\d{4})\)", synopsis[:80])
+    if m and 1900 <= int(m[1]) <= max_year:
+        debug(f"year {m[1]} from a leading '({m[1]})'")
+        return m[1]
+
+    m = re.search(
+        r"\b(?:released(?:\s+in)?|filmed\s+in)\s+(\d{4})\b"
+        r"|\b(\d{4})\s+(?:drama|comedy|thriller|romance|western|musical|horror"
+        r"|action|adventure|sci-fi|animation)\b",
+        synopsis,
+        flags=re.IGNORECASE,
+    )
+    if m:
+        year = m[1] or m[2]
+        if 1900 <= int(year) <= max_year:
+            debug(f"year {year} from the phrase '{m[0]}'")
+            return year
+    debug("no year found in the synopsis")
+    return None
+
+
+def name_film(ts, films_root):
+    stem = os.path.splitext(os.path.basename(ts))[0]
+    title = clean_film_stem(stem)
+    hmt = read_hmt(ts)
+    synopsis = film_synopsis(hmt)
+    debug(f"film: .hmt {len(hmt)} bytes, synopsis {synopsis[:160]!r}")
+    year = release_year(synopsis)
+    debug(f"film title='{title}' year={year or 'none'}")
+    name = sanitize(f"{title} ({year})", title) if year else title
+    sub = os.path.relpath(os.path.dirname(ts), films_root)
+    parts = ["Films"] + ([] if sub == "." else sub.split(os.sep)) + [name]
+    return "/".join(parts)
+
+
+# ---- TV ---------------------------------------------------------------------
+def sonarr(endpoint, params=None, method="GET", body=None):
+    if not API_KEY:
+        raise Retry("SONARR_API_KEY is not set")
+    url = SONARR_URL + endpoint
+    if params:
+        url += "?" + urllib.parse.urlencode(params)
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(
+        url, data=data, method=method,
+        headers={"X-Api-Key": API_KEY, "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            result = json.loads(resp.read().decode("utf-8"))
+        debug(f"{method} {endpoint} {params or ''} -> "
+              f"{len(result) if isinstance(result, list) else 'object'}", 2)
+        return result
+    except urllib.error.HTTPError as e:
+        raise Retry(f"Sonarr returned {e.code} for {method} {endpoint}") from e
+    except (OSError, ValueError) as e:
+        raise Retry(f"Sonarr unreachable: {e}") from e
+
+
+def read_tvdb_id(series_dir):
+    try:
+        with open(os.path.join(series_dir, ".tvdbseriesid"), encoding="utf-8", errors="ignore") as f:
+            m = re.search(r"\d+", f.read())
+            return int(m[0]) if m else None
+    except OSError:
+        return None
+
+
+def get_series(tvdb_id, dry_run):
+    """(series, just_added). A missing series is added unmonitored, except in a dry run."""
+    found = [s for s in sonarr("/api/v3/series", {"tvdbId": tvdb_id}) if s.get("tvdbId") == tvdb_id]
+    if found:
+        return found[0], False
+    if dry_run:
+        raise Retry(f"tvdb:{tvdb_id} is not in Sonarr (not adding in a dry run)")
+    results = sonarr("/api/v3/series/lookup", {"term": f"tvdb:{tvdb_id}"})
+    if not results:
+        raise NoMatch(f"tvdb:{tvdb_id} not found by Sonarr lookup")
+    payload = {
+        **results[0],
+        "qualityProfileId": QUALITY_PROFILE_ID,
+        "rootFolderPath": ROOT_FOLDER,
+        "seasonFolder": True,
+        "monitored": False,
+        "addOptions": {"searchForMissingEpisodes": False},
+    }
+    added = sonarr("/api/v3/series", method="POST", body=payload)
+    print(f"humax-name: added unmonitored series to Sonarr: {results[0]['title']}", file=sys.stderr)
+    return added, True
+
+
+def get_episodes(series_id, just_added):
+    deadline = time.monotonic() + (30 if just_added else 0)
+    while True:
+        episodes = sonarr("/api/v3/episode", {"seriesId": series_id})
+        if episodes:
+            return episodes
+        if time.monotonic() >= deadline:
+            raise Retry("Sonarr has no episodes for this series yet")
+        time.sleep(2)
+
+
+def best_episode(episodes, rec_date, hmt_text):
+    """(score, episode, reasons) for the best candidate."""
+    hmt_lower = hmt_text.lower()
+    scored = []
+    for ep in episodes:
+        score, why = 0.0, []
+        air = ep.get("airDate")
+        if rec_date and air:
+            try:
+                diff = abs((datetime.strptime(rec_date, "%Y-%m-%d")
+                            - datetime.strptime(air, "%Y-%m-%d")).days)
+            except ValueError:
+                diff = None
+            if diff == 0:
+                score += 0.6
+                why.append("airDate")
+            elif diff == 1:
+                score += 0.4
+                why.append("airDate+-1d")
+            elif diff is None:
+                why.append("airDate unparsable")
+            else:
+                why.append(f"airDate {diff}d away")
+        if hmt_lower:
+            title = ep.get("title") or ""
+            overview = ep.get("overview") or ""
+            if len(title) > 3 and title.lower() in hmt_lower:
+                score += 0.5
+                why.append("title in hmt")
+            if overview:
+                ratio = difflib.SequenceMatcher(None, overview.lower()[:200], hmt_lower).ratio()
+                if ratio > 0.35:
+                    score += ratio
+                    why.append(f"synopsis {ratio:.2f}")
+        scored.append((score, ep, ", ".join(why)))
+    scored.sort(key=lambda item: item[0], reverse=True)
+
+    signal = sum(1 for item in scored if item[0] > 0)
+    debug(f"{len(scored)} episodes considered, {signal} with a signal")
+    for score, ep, why in scored[: 15 if verbose >= 2 else 5]:
+        debug(f"S{ep.get('seasonNumber', 0):02d}E{ep.get('episodeNumber', 0):02d} "
+              f"'{ep.get('title', '')}' air={ep.get('airDate')} score={score:.2f} [{why or 'no signal'}]")
+    if len(scored) > 1:
+        margin = scored[0][0] - scored[1][0]
+        debug(f"margin over the runner-up: {margin:.2f}" + (" (AMBIGUOUS)" if margin < 0.1 else ""))
+    return scored[0] if scored else (0.0, None, "")
+
+
+def series_title_year(series):
+    """Sonarr's "Series TitleYear": the title, with " (year)" added if missing."""
+    title = series["title"]
+    year = series.get("year")
+    if re.search(r"\(\d{4}\)\s*$", title) or not (isinstance(year, int) and 1900 <= year <= 2100):
+        return title
+    return f"{title} ({year})"
+
+
+def name_tv(ts, root, dry_run):
+    series_dir = os.path.dirname(ts)
+    tvdb_id = read_tvdb_id(series_dir)
+    if not tvdb_id:
+        raise NoMatch("no .tvdbseriesid in the recording's folder")
+    debug(f"tvdb id {tvdb_id} from {series_dir}/.tvdbseriesid")
+
+    series, just_added = get_series(tvdb_id, dry_run)
+    debug(f"Sonarr series id={series.get('id')} tvdbId={series.get('tvdbId')} "
+          f"title='{series.get('title')}' year={series.get('year')} path='{series.get('path')}'"
+          + (" (just added)" if just_added else ""))
+
+    hmt = read_hmt(ts)
+    hmt_text = printable(hmt, 15)
+    debug(f".hmt: {len(hmt)} bytes, {len(hmt_text)} chars of text: "
+          f"{(hmt_text if verbose >= 2 else hmt_text[:200])!r}")
+    rec_date, date_src = recording_date(ts, hmt)
+    debug(f"recording date {rec_date} (from {date_src})")
+
+    episodes = get_episodes(series["id"], just_added)
+    seasons = sorted({ep.get("seasonNumber", 0) for ep in episodes})
+    debug(f"Sonarr has {len(episodes)} episodes, seasons {seasons[0]}-{seasons[-1]}")
+    score, ep, _ = best_episode(episodes, rec_date, hmt_text)
+    if not ep or score < MIN_SCORE:
+        raise NoMatch(f"no confident match (best score {score:.2f})")
+    debug(f"chosen S{ep['seasonNumber']:02d}E{ep['episodeNumber']:02d} '{ep.get('title')}' "
+          f"score={score:.2f} (minimum {MIN_SCORE})")
+
+    title_year = series_title_year(series)
+    ep_title = sanitize(ep.get("title") or f"Episode {ep['episodeNumber']:02d}", "Episode")
+    stem = (f"{sanitize(title_year, 'Show')} - "
+            f"S{ep['seasonNumber']:02d}E{ep['episodeNumber']:02d} - {ep_title}")
+
+    # The series folder is Sonarr's own: the last part of the series path, else
+    # the title with its year. Parent folders above the Humax series folder are kept.
+    folder = os.path.basename((series.get("path") or "").rstrip("/")) or title_year
+    parent = os.path.dirname(os.path.relpath(series_dir, root))
+    debug(f"folder '{folder}' (from the series path, else '{title_year}'), "
+          f"kept parents '{parent}', file name '{stem}'")
+    parts = ["TV"] + [p for p in parent.split(os.sep) if p] + [sanitize(folder, "Show"), stem]
+    return "/".join(parts)
+
+
+# ---- Main -------------------------------------------------------------------
+def main():
+    global verbose
+    ap = argparse.ArgumentParser(description="Print the library-relative output name for a Humax recording.")
+    ap.add_argument("recording", help="path to the .ts file")
+    ap.add_argument("-n", "--dry-run", action="store_true", help="never add a series to Sonarr")
+    ap.add_argument("-v", "--verbose", action="count", default=0,
+                    help="show match detail on stderr; -vv for more")
+    ap.add_argument("--root", default=os.environ.get("HUMAX_DIR", "/nfs/humax.theclarkhome.com/My Video"),
+                    help="Humax 'My Video' directory")
+    args = ap.parse_args()
+
+    verbose = args.verbose
+    if not verbose and os.environ.get("DEBUG_MATCH", "").lower() in ("1", "true", "yes", "on"):
+        verbose = 1
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="surrogateescape")
+
+    ts = os.path.abspath(args.recording)
+    root = os.path.abspath(args.root)
+    films_root = os.path.join(root, FILMS_FOLDER)
+    label = os.path.basename(ts)
+
+    try:
+        if os.path.dirname(ts) == films_root or os.path.dirname(ts).startswith(films_root + os.sep):
+            rel = name_film(ts, films_root)
+        else:
+            rel = name_tv(ts, root, args.dry_run)
+    except NoMatch as e:
+        print(f"humax-name: {e}: {label}", file=sys.stderr)
+        return 2
+    except Retry as e:
+        print(f"humax-name: {e}: {label}", file=sys.stderr)
+        return 3
+
+    print(rel)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+

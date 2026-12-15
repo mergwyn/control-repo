@@ -1,0 +1,458 @@
+#!/usr/bin/env bash
+#
+# humax-sync - copy decrypted Humax recordings to the NAS and keep deletes in sync.
+#
+# Libraries created under $DEST_DIR:
+#   TV     recordings in a Humax folder that contains .tvdbseriesid (matched in the Humax GUI)
+#   Films  recordings in "0 Films"
+#   Other  everything else
+#
+# Each run:
+#   1. Exits quietly if the Humax is off or unreachable.
+#   2. Moves orphaned .hmt/.nts/.thm files (no .ts) to the Humax [Deleted Items].
+#   3. Syncs deletes, using the state file ($DEST_DIR/.state, lines "nas_file|humax_file"):
+#        gone from the NAS    -> recording moved to the Humax [Deleted Items]
+#        gone from the Humax  -> NAS copy moved to $DEST_DIR/.Trash
+#      A recording moved on the Humax (same file name, new folder) just updates the
+#      state. A recording renamed on the Humax counts as "gone": the old NAS copy
+#      is trashed and the renamed recording is copied again.
+#   4. Copies new, finished, decrypted recordings to the NAS as .mp4. Films and TV
+#      are named for Plex by humax-name (Sonarr / .hmt); the Humax files are never
+#      renamed. No confident match keeps the Humax name; a failed lookup is retried
+#      on the next run. A repeat of a recording already copied is left on the Humax.
+#      VIDEO_MODE=auto (default): progressive video is copied as is (fast, no quality
+#      loss); interlaced video is deinterlaced and re-encoded on the GPU. Audio is
+#      always re-encoded to AAC. If a copy fails the checks, the GPU path is tried.
+#   5. Empties NAS trash older than TRASH_DAYS.
+#
+# ^C (or SIGTERM) stops the whole run: ffmpeg is stopped, the partial file is
+# removed, and nothing further is processed.
+#
+# Usage: humax-sync [-n] [-d] [-i] [-f]
+#   -n  dry run (show actions only)
+#   -d  debug output
+#   -i  first run: create the state file
+#   -f  ignore the MAX_DELETES limit for this run
+#
+# Example cron entry (every 30 minutes):
+#   */30 * * * * /usr/local/bin/humax-sync >> /var/log/humax-sync.log 2>&1
+
+set -u -o pipefail
+
+# ---- Settings file (optional) ----------------------------------------------
+# Values in the file override the environment and the defaults below, and are
+# exported so humax-name sees them (SONARR_URL, SONARR_API_KEY, ...).
+conf=${HUMAX_SYNC_CONF:-/etc/default/humax-sync}
+if [[ -f $conf ]]; then
+  set -a
+  # shellcheck source=/dev/null
+  source "$conf"
+  set +a
+fi
+
+# ---- Defaults (override in the settings file or the environment) -----------
+HUMAX_MOUNT=${HUMAX_MOUNT:-/nfs/humax.theclarkhome.com}
+HUMAX_DIR=${HUMAX_DIR:-"$HUMAX_MOUNT/My Video"}
+DEST_DIR=${DEST_DIR:-/srv/media/humax}
+OUT_EXT=${OUT_EXT:-mp4}                    # mp4 or mkv = converted, ts = plain copy
+VIDEO_MODE=${VIDEO_MODE:-auto}             # auto = copy progressive, GPU re-encode interlaced
+                                           # vaapi = always GPU re-encode, copy = never re-encode
+VAAPI_DEVICE=${VAAPI_DEVICE:-/dev/dri/renderD128}
+VAAPI_FILTER=${VAAPI_FILTER:-deinterlace_vaapi=rate=field:auto=1}
+VIDEO_ENCODER=${VIDEO_ENCODER:-hevc_vaapi} # h264_vaapi plays on more clients
+VIDEO_QUALITY=${VIDEO_QUALITY:-19}         # -global_quality, lower = better
+AUDIO_BITRATE=${AUDIO_BITRATE:-256k}
+MIN_AGE_MIN=${MIN_AGE_MIN:-10}             # ignore files changed within this many minutes
+TRASH_DAYS=${TRASH_DAYS:-7}                # keep NAS trash this long
+MAX_DELETES=${MAX_DELETES:-20}             # abort if one run would delete more than this
+REQUIRE_MOUNTPOINT=${REQUIRE_MOUNTPOINT:-yes}
+LOCK_FILE=${LOCK_FILE:-/tmp/humax-sync.lock}
+
+HUMAX_MOUNT=${HUMAX_MOUNT%/}
+HUMAX_DIR=${HUMAX_DIR%/}
+DEST_DIR=${DEST_DIR%/}
+STATE="$DEST_DIR/.state"
+TRASH="$DEST_DIR/.Trash"
+HUMAX_BIN="$HUMAX_DIR/[Deleted Items]"
+PRUNE=(.grab .InProgress ModSettings "[Deleted Items]")
+HUMAX_EXTS=(hmt ts thm nts)
+
+DRYRUN= DEBUG= INIT= FORCE=
+CURRENT_TMP= CHILD_PID=
+
+# ---- Helpers --------------------------------------------------------------
+log()   { printf '%s %s\n' "$(date '+%F %T')" "$*"; }
+warn()  { log "WARN: $*" >&2; }
+debug() { [[ -n $DEBUG ]] && log "DEBUG: $*"; return 0; }
+run()   { if [[ -n $DRYRUN ]]; then log "DRY-RUN: $*"; else "$@"; fi; }
+usage() { sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//' >&2; }
+
+# Stop the whole run on ^C or kill: stop ffmpeg, remove the partial file, exit.
+on_interrupt() {
+  trap - INT TERM
+  log "Interrupted, stopping." >&2
+  if [[ -n $CHILD_PID ]]; then
+    kill "$CHILD_PID" 2>/dev/null
+    wait "$CHILD_PID" 2>/dev/null
+  fi
+  [[ -n $CURRENT_TMP ]] && rm -f -- "$CURRENT_TMP"
+  exit 130
+}
+trap on_interrupt INT TERM
+
+humax_up() {
+  timeout 15 ls "$HUMAX_DIR" >/dev/null 2>&1 || return 1
+  [[ $REQUIRE_MOUNTPOINT != yes ]] || mountpoint -q "$HUMAX_MOUNT"
+}
+
+record()       { [[ -n $DRYRUN ]] || printf '%s|%s\n' "$1" "$2" >>"$STATE"; }
+in_state()     { awk -F'|' -v f="$1" '$2 == f { found = 1 } END { exit !found }' "$STATE"; }
+# True if the state already maps output $1 to a different recording than $2.
+claimed_by_other() { awk -F'|' -v o="$1" -v i="$2" '$1 == o && $2 != i { found = 1 } END { exit !found }' "$STATE"; }
+is_encrypted() { hmt2k "${1%.*}.hmt" 2>/dev/null | grep -q "Recording is encrypted on disk"; }
+duration()     { ffprobe -v error -show_entries format=duration -of csv=p=0 "$1" 2>/dev/null; }
+
+# Print "progressive" or "interlaced" for the first video stream. Anything that
+# is not clearly progressive (including "unknown") counts as interlaced, so it
+# takes the safe GPU deinterlace path.
+video_scan() {
+  local fo
+  fo=$(ffprobe -v error -analyzeduration 20M -probesize 50M -select_streams v:0 \
+         -show_entries stream=field_order -of csv=p=0 "$1" 2>/dev/null | head -n1)
+  debug "field_order=${fo:-?}: $1"
+  if [[ $fo == progressive ]]; then echo progressive; else echo interlaced; fi
+}
+
+pruned() {
+  local p
+  for p in "${PRUNE[@]}"; do
+    [[ $1 == *"/$p/"* ]] && return 0
+  done
+  return 1
+}
+
+# Remove empty directories upwards from $1, never removing a library folder.
+prune_empty() {
+  local d=$1
+  [[ -n $DRYRUN ]] && return 0
+  while [[ $d == "$DEST_DIR"/* && ${d%/*} != "$DEST_DIR" ]]; do
+    rmdir "$d" 2>/dev/null || break
+    d=${d%/*}
+  done
+}
+
+# ---- Deleting -------------------------------------------------------------
+# Humax: move .hmt/.ts/.thm/.nts to [Deleted Items], keeping the folder layout.
+# $1 is the .ts path (the .ts itself need not exist).
+trash_humax() {
+  local f=$1 base rel target ext
+  base=${f%.*}
+  rel=${f%/*}; rel=${rel#"$HUMAX_DIR"}
+  target="$HUMAX_BIN$rel"
+  run mkdir -p "$target" || return 1
+  for ext in "${HUMAX_EXTS[@]}"; do
+    [[ -e $base.$ext ]] || continue
+    run mv "$base.$ext" "$target/" || return 1
+    run touch "$target/${base##*/}.$ext"       # restart the Humax bin's ageing clock
+  done
+}
+
+# NAS: move the file to .Trash, keeping the folder layout.
+trash_nas() {
+  local f=$1 rel target
+  rel=${f#"$DEST_DIR"}
+  target="$TRASH${rel%/*}"
+  run mkdir -p "$target" && run mv "$f" "$target/" && run touch "$target/${f##*/}" || return 1
+  prune_empty "${f%/*}"
+}
+
+# Orphans: metadata files left behind without a .ts recording.
+remove_orphans() {
+  local f base
+  while IFS= read -r -d '' f; do
+    base=${f%.*}
+    [[ -e $base.ts ]] && continue
+    pruned "$f" && continue
+    log "Orphan metadata, moving to Humax bin: $base"
+    trash_humax "$base.ts"
+  done < <(find "$HUMAX_DIR" -type f -name '*.nts' -mmin +"$MIN_AGE_MIN" -print0)
+}
+
+# Recordings are moved on the Humax (for example to "1 Misc"). Find a recording
+# by file name elsewhere on the Humax; print its path if there is exactly one.
+declare -A HUMAX_INDEX=()
+INDEX_BUILT=
+find_moved() {
+  local f n
+  if [[ -z $INDEX_BUILT ]]; then
+    while IFS= read -r -d '' f; do
+      pruned "$f" && continue
+      n=${f##*/}
+      if [[ -n ${HUMAX_INDEX["$n"]:-} ]]; then HUMAX_INDEX["$n"]=AMBIGUOUS; else HUMAX_INDEX["$n"]=$f; fi
+    done < <(find "$HUMAX_DIR" -type f -name '*.ts' -print0)
+    INDEX_BUILT=1
+  fi
+  f=${HUMAX_INDEX["${1##*/}"]:-}
+  [[ -n $f && $f != AMBIGUOUS ]] && printf '%s\n' "$f"
+}
+
+sync_deletes() {
+  local output input line i new
+  local -a keep=() act_side=() act_path=() act_line=()
+
+  while IFS='|' read -r output input; do
+    [[ -n $output ]] || continue
+    line="$output|$input"
+    if [[ -f $output && -f $input ]]; then
+      keep+=("$line")
+    elif [[ -f $input ]]; then                 # NAS copy deleted (for example in Plex)
+      act_side+=(humax); act_path+=("$input"); act_line+=("$line")
+    elif [[ -f $output ]]; then
+      new=$(find_moved "$input")
+      if [[ -n $new ]]; then                   # moved on the Humax: just update the state
+        log "Moved on Humax, updating state: $input -> $new"
+        keep+=("$output|$new")
+      else                                     # Humax recording deleted or renamed
+        act_side+=(nas); act_path+=("$output"); act_line+=("$line")
+      fi
+    else
+      debug "both copies gone, dropping: $line"
+    fi
+  done <"$STATE"
+
+  if (( ${#act_side[@]} > MAX_DELETES )) && [[ -z $FORCE ]]; then
+    warn "${#act_side[@]} deletes pending (limit $MAX_DELETES): aborting."
+    warn "Check the mounts. If expected (for example a series was renamed), run with -f"
+    return 1
+  fi
+
+  # The Humax may have been switched off since the checks above: if so, "missing"
+  # files are not real deletes, so do nothing.
+  if (( ${#act_side[@]} )) && ! humax_up; then
+    warn "Humax went away during the run, skipping deletes"
+    return 1
+  fi
+
+  for i in "${!act_side[@]}"; do
+    if [[ ${act_side[i]} == humax ]]; then
+      log "Deleted on NAS, removing from Humax: ${act_path[i]}"
+      trash_humax "${act_path[i]}" || { warn "failed: ${act_path[i]}"; keep+=("${act_line[i]}"); }
+    else
+      log "Gone from Humax, removing from NAS: ${act_path[i]}"
+      trash_nas "${act_path[i]}" || { warn "failed: ${act_path[i]}"; keep+=("${act_line[i]}"); }
+    fi
+  done
+
+  if [[ -z $DRYRUN ]]; then
+    : >"$STATE.new"
+    (( ${#keep[@]} )) && printf '%s\n' "${keep[@]}" >>"$STATE.new"
+    mv "$STATE.new" "$STATE"
+  fi
+}
+
+purge_trash() {
+  [[ -d $TRASH ]] || return 0
+  run find "$TRASH" -type f -mtime +"$TRASH_DAYS" -delete
+  run find "$TRASH" -mindepth 1 -type d -empty -delete
+}
+
+# ---- Copying --------------------------------------------------------------
+# Convert $1 to $2 (a hidden temp file) in mode $3:
+#   vaapi  deinterlace and re-encode the video on the GPU
+#   copy   leave the video untouched
+# Audio is always re-encoded to AAC (the source aac_latm does not fit in mp4).
+# Only the first video and first audio stream are kept, which drops the
+# audio-description track, subtitles and data streams that break the mp4 muxer.
+# ffmpeg runs in the background and is waited on, so that the interrupt trap
+# fires at once and can stop it. A damaged end of recording makes ffmpeg exit
+# with an error even though the output is complete, so the caller checks the
+# output rather than trusting the exit status.
+convert() {
+  local in=$1 tmp=$2 mode=$3 fmt=matroska rc
+  local -a pre=(-nostdin -v error -y -fflags +genpts -err_detect ignore_err
+                -analyzeduration 20M -probesize 50M)
+  local -a vopts=(-c:v copy) fopts=()
+  local -a aopts=(-c:a aac -b:a "$AUDIO_BITRATE")
+  if [[ $mode == vaapi ]]; then
+    pre+=(-hwaccel vaapi -hwaccel_device "$VAAPI_DEVICE" -hwaccel_output_format vaapi)
+    vopts=(-vf "$VAAPI_FILTER" -c:v "$VIDEO_ENCODER" -global_quality "$VIDEO_QUALITY")
+  fi
+  [[ $OUT_EXT == mp4 ]] && { fmt=mp4; fopts=(-movflags +faststart); }
+  debug ffmpeg "${pre[@]}" -i "$in" -map 0:v:0 -map 0:a:0? "${vopts[@]}" "${aopts[@]}" \
+    "${fopts[@]}" -max_muxing_queue_size 4096 -f "$fmt" "$tmp"
+  ffmpeg "${pre[@]}" -i "$in" -map 0:v:0 -map 0:a:0? "${vopts[@]}" "${aopts[@]}" \
+    "${fopts[@]}" -max_muxing_queue_size 4096 -f "$fmt" "$tmp" &
+  CHILD_PID=$!
+  wait "$CHILD_PID"
+  rc=$?
+  CHILD_PID=
+  return "$rc"
+}
+
+# Check that output $2 is a complete version of input $1: same size for a plain
+# copy, otherwise a duration within 2%. A truncated file is never accepted.
+verify() {
+  local in=$1 tmp=$2 d_in d_out
+  [[ -s $tmp ]] || { warn "no output produced: $in"; return 1; }
+  if [[ $OUT_EXT == ts ]]; then
+    [[ $(stat -c %s "$in") == "$(stat -c %s "$tmp")" ]] || { warn "size mismatch: $in"; return 1; }
+  else
+    d_in=$(duration "$in"); d_out=$(duration "$tmp")
+    if [[ -z $d_in || -z $d_out ]] ||
+       ! awk -v a="$d_in" -v b="$d_out" 'BEGIN { exit !(b >= a * 0.98) }'; then
+      warn "duration check failed (in=${d_in:-?}s out=${d_out:-?}s): $in"
+      return 1
+    fi
+  fi
+}
+
+# Copy or convert $1 to $2 via a hidden temp file, check it, then move into place.
+# In auto mode a progressive recording is copied first, with the GPU path as a
+# fallback if the copy does not pass the checks.
+transfer() {
+  local in=$1 out=$2 tmp mode rc
+  local -a modes=()
+  tmp="${out%/*}/.${out##*/}.partial"
+  if [[ -n $DRYRUN ]]; then log "DRY-RUN: transfer $in -> $out"; return 0; fi
+
+  case $OUT_EXT in
+    ts)      modes=(plain) ;;
+    mp4|mkv)
+      if [[ $VIDEO_MODE == auto ]]; then
+        if [[ $(video_scan "$in") == progressive ]]; then modes=(copy vaapi); else modes=(vaapi); fi
+      else
+        modes=("$VIDEO_MODE")
+      fi ;;
+    *)       warn "unsupported OUT_EXT: $OUT_EXT"; return 1 ;;
+  esac
+
+  CURRENT_TMP=$tmp                             # removed by on_interrupt if stopped
+  for mode in "${modes[@]}"; do
+    rm -f -- "$tmp"
+    if [[ $mode == plain ]]; then
+      cp -- "$in" "$tmp"
+    else
+      debug "converting in $mode mode: $in"
+      convert "$in" "$tmp" "$mode" ||
+        warn "ffmpeg reported errors (often a damaged end of recording): $in"
+    fi
+    if verify "$in" "$tmp"; then
+      mv "$tmp" "$out"
+      rc=$?
+      CURRENT_TMP=
+      return "$rc"
+    fi
+  done
+
+  rm -f -- "$tmp"
+  CURRENT_TMP=
+  return 1
+}
+
+copy_new() {
+  local f dir name lib base out_dir out fallback rel rc
+  while IFS= read -r -d '' f; do
+    dir=${f%/*}
+    pruned "$f" && continue
+    [[ -f $dir/.ignore ]] && continue
+    in_state "$f" && continue
+    if [[ ! -f ${f%.*}.hmt ]]; then warn "no .hmt file, skipping: $f"; continue; fi
+    if is_encrypted "$f"; then log "Still encrypted, skipping: $f"; continue; fi
+
+    # Choose the library: Films, TV (matched in the Humax GUI) or Other.
+    if [[ $f == "$HUMAX_DIR/0 Films/"* ]]; then
+      lib=Films; base="$HUMAX_DIR/0 Films"
+    elif [[ -f $dir/.tvdbseriesid ]]; then
+      lib=TV; base=$HUMAX_DIR
+    else
+      lib=Other; base=$HUMAX_DIR
+    fi
+
+    # Default: keep the Humax name and folder layout.
+    name=${f##*/}; name=${name%.*}
+    fallback="$DEST_DIR/$lib${dir#"$base"}/$name.$OUT_EXT"
+    out=$fallback
+
+    # Films and TV: ask humax-name for a Plex-friendly name. Exit 2 = no confident
+    # match (keep the Humax name); anything else = lookup failed, retry next run.
+    if [[ $lib != Other ]]; then
+      rel=$(humax-name ${DRYRUN:+-n} ${DEBUG:+-v} --root "$HUMAX_DIR" "$f"); rc=$?
+      case $rc in
+        0) out="$DEST_DIR/$rel.$OUT_EXT" ;;
+        2) ;;
+        *) warn "name lookup failed, will retry: $f"; continue ;;
+      esac
+    fi
+
+    # A repeat maps to the name of a recording already copied. Leave it on the
+    # Humax (never share one output between two recordings, or deleting the NAS
+    # file would delete both). Shown with -d only, to keep the log quiet.
+    if claimed_by_other "$out" "$f"; then
+      debug "duplicate of ${out#"$DEST_DIR"/}, leaving on Humax: $f"
+      continue
+    fi
+    out_dir=${out%/*}
+
+    if [[ -e $out ]]; then
+      log "Output already present, adopting: $out"
+      record "$out" "$f"
+      continue
+    fi
+
+    log "Copying to $lib: $f -> ${out#"$DEST_DIR"/}"
+    run mkdir -p "$out_dir" || continue
+    if transfer "$f" "$out"; then
+      record "$out" "$f"
+    else
+      warn "copy failed: $f"
+    fi
+  done < <(find "$HUMAX_DIR" -type f -name '*.ts' -mmin +"$MIN_AGE_MIN" -print0)
+}
+
+# ---- Main -----------------------------------------------------------------
+while getopts "ndifh" opt; do
+  case $opt in
+    n) DRYRUN=1 ;;
+    d) DEBUG=1 ;;
+    i) INIT=1 ;;
+    f) FORCE=1 ;;
+    *) usage; exit 1 ;;
+  esac
+done
+
+case $VIDEO_MODE in
+  auto|vaapi|copy) ;;
+  *) warn "invalid VIDEO_MODE: $VIDEO_MODE (use auto, vaapi or copy)"; exit 1 ;;
+esac
+
+need=(hmt2k humax-name flock timeout mountpoint awk)
+[[ $OUT_EXT == ts ]] || need+=(ffmpeg ffprobe)
+for cmd in "${need[@]}"; do
+  command -v "$cmd" >/dev/null || { warn "required command not found in PATH: $cmd"; exit 1; }
+done
+
+# The GPU is needed for vaapi, and for interlaced recordings in auto mode.
+if [[ $OUT_EXT != ts && $VIDEO_MODE != copy ]] && [[ ! -r $VAAPI_DEVICE || ! -w $VAAPI_DEVICE ]]; then
+  warn "cannot use $VAAPI_DEVICE (is this user in the render group?)"
+  exit 1
+fi
+
+exec 9>"$LOCK_FILE"
+flock -n 9 || { debug "already running"; exit 0; }
+
+humax_up || { debug "Humax not available, nothing to do"; exit 0; }
+[[ -d $DEST_DIR ]] || { warn "DEST_DIR not found: $DEST_DIR"; exit 1; }
+
+if [[ ! -f $STATE ]]; then
+  if [[ -n $INIT ]]; then
+    run touch "$STATE"
+  else
+    warn "state file missing ($STATE): is the NAS mounted? Use -i for the first run"
+    exit 1
+  fi
+fi
+
+remove_orphans
+[[ -f $STATE ]] && { sync_deletes || exit 1; }
+copy_new
+purge_trash

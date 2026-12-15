@@ -25,8 +25,23 @@ class profile::app::humax_sync (
   String                    $first_run_delay      = '5min',
   String                    $interval             = '30min',
 ) {
-  if $ensure == 'present' {
-    include profile::app::scripts
+
+  $bindir = '/usr/local/bin'
+  $file_ensure = $ensure ? {
+    'present' => 'file',
+    default   => 'absent',
+  }
+
+  file { "${script}":
+    ensure => $file_ensure,
+    source => 'puppet:///modules/profile/humax/humax-sync',
+    mode   => '0555',
+  }
+
+  file { "${bindir}/humax-name":
+    ensure => $file_ensure,
+    source => 'puppet:///modules/profile/humax/humax-scan',
+    mode   => '0555',
   }
 
   $service_overrides = {
@@ -55,6 +70,6 @@ class profile::app::humax_sync (
     },
     timer_overrides        => { 'AccuracySec' => '1min', },
     timer_unit_overrides   => { 'Description' => 'Run humax-sync regularly', },
-    require                => Class['profile::app::scripts'],
+    require                => File["${script}", "${bindir}/humax-name"],
   }
 }
