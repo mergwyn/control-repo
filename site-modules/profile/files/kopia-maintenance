@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 
-source /opt/scripts/functions/log.sh
+# shellcheck source=/usr/local/lib/homelab/log.sh
+source /usr/local/lib/homelab/log.sh
+
 default_owner=default@default
 
 kopiacmd="/opt/scripts/bin/kopiacmd"
