@@ -2,6 +2,8 @@
 class profile::platform::baseline::debian::zfs::snapshotter (
   Enum['pyznap', 'sanoid', 'none'] $type             = 'sanoid',
   Array[Enum['pyznap', 'sanoid']]  $standby          = [],
+  Array[String]                    $pre_apt_datasets = ['/etc', '/usr', '/opt', '/boot', '/var/lib/dpkg', '/var/lib/apt'],
+  Integer                          $pre_apt_keep     = 10,
   Hash                             $settings         = {},
   Hash                             $default_settings = {
     'default' => {
@@ -51,19 +53,16 @@ class profile::platform::baseline::debian::zfs::snapshotter (
     adopt_script => $adopt_script,
   }
 
-  $apt_hook = $type ? {
-    'pyznap' => 'DPkg::Pre-Invoke {"if [ -x /usr/local/bin/pyznap ]; then /usr/local/bin/pyznap snap || true; fi"};',
-    'sanoid' => 'DPkg::Pre-Invoke {"if [ -x /usr/sbin/sanoid ]; then /usr/sbin/sanoid --take-snapshots || true; fi"};',
-    default  => undef,
-  }
+  $hook_ensure = empty($pre_apt_datasets) ? { true => 'absent', default => 'file' }
 
-  $ensure_state = $apt_hook ? {
-    undef   => 'absent',
-    default => 'file',
+  file { '/usr/local/sbin/zfs-preapt-snapshot':
+    ensure => $hook_ensure,
+    mode   => '0755',
+    source => 'puppet:///modules/profile/zfs/zfs-preapt-snapshot.sh',
   }
   file { '/etc/apt/apt.conf.d/80-zfs-snapshot':
-    ensure  => $ensure_state,
-    content => "${apt_hook}\n",
+    ensure  => $hook_ensure,
     mode    => '0644',
+    content => "DPkg::Pre-Invoke {\"[ -x /usr/local/sbin/zfs-preapt-snapshot ] && KEEP=${pre_apt_keep} /usr/local/sbin/zfs-preapt-snapshot ${join($pre_apt_datasets, ' ')} || true\"};\n",
   }
 }
