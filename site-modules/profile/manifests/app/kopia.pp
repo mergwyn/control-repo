@@ -70,7 +70,7 @@ class profile::app::kopia (
     ensure  => file,
     owner   => 'root',
     group   => 'Domain Admins',
-    mode    => '0555',
+    mode    => '0640',
     content => "export BWS_ACCESS_TOKEN=${bws_token}\n",
   }
 
@@ -83,7 +83,7 @@ class profile::app::kopia (
       ensure       => file,
       owner        => 'root',
       group        => 'root',
-      mode         => '0644',
+      mode         => '0555',
       source       => "puppet:///modules/profile/kopia/${cmd}",
       validate_cmd => '/usr/bin/bash -n %',  # refuse to deploy a file with syntax errors
     }
