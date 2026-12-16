@@ -40,7 +40,7 @@ class profile::app::humax_sync (
 
   file { "${bindir}/humax-name":
     ensure => $file_ensure,
-    source => 'puppet:///modules/profile/humax/humax-scan',
+    source => 'puppet:///modules/profile/humax/humax-name',
     mode   => '0555',
   }
 
