@@ -35,7 +35,7 @@ class profile::app::kopia (
   include profile::app::scripts
   # Install kopia
   apt::keyring { 'kopia-keyring.gpg':
-    source => 'puppet:///modules/profile/kopia-keyring.gpg',
+    source => 'puppet:///modules/profile/kopia/kopia-keyring.gpg',
   }
   apt::source { 'kopia':
     source_format => 'sources',
@@ -72,6 +72,21 @@ class profile::app::kopia (
     group   => 'Domain Admins',
     mode    => '0640',
     content => "export BWS_ACCESS_TOKEN=${bws_token}\n",
+  }
+
+  # Install commands
+  $cmds = ['kopia-backup', 'kopia-maintenance']
+  $bindir = '/usr/local/bin'
+
+  $cmds.each |String[1] $cmd| {
+    file { "${bindir}/${cmd}":
+      ensure       => file,
+      owner        => 'root',
+      group        => 'root',
+      mode         => '0644',
+      source       => "puppet:///modules/profile/kopia/${cmd}",
+      validate_cmd => '/usr/bin/bash -n %',  # refuse to deploy a file with syntax errors
+    }
   }
 
   include profile::app::kopia::trigger

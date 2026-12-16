@@ -31,7 +31,7 @@
 #   profile::app::kopia::trigger::order: 70
 #
 # @example Different backup script and longer timeout for a large node
-#   profile::app::kopia::trigger::backup_command: '/opt/scripts/bin/kopia-backup'
+#   profile::app::kopia::trigger::backup_command: '/usr/local/bin/kopia-backup'
 #   profile::app::kopia::trigger::timeout: '8h'
 #
 # @param order
@@ -60,7 +60,7 @@
 #
 class profile::app::kopia::trigger (
   Integer[0, 999]      $order            = 50,
-  Stdlib::Absolutepath $backup_command   = '/opt/scripts/bin/kopia-backup',
+  Stdlib::Absolutepath $backup_command   = '/usr/local/bin/kopia-backup',
   String[1]            $timeout          = '4h',
   Stdlib::Absolutepath $nodes_file       = '/etc/kopia-orchestrator/nodes',
   String[1]            $trigger_user     = 'kopia-trigger',
