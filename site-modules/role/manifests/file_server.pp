@@ -22,6 +22,6 @@ class role::file_server {
   include profile::app::samba::shares
   include profile::app::sssd
   include profile::app::timemachine
-  include profile::app::transcoder
+  include profile::app::humax_sync
   include profile::app::unison
 }
