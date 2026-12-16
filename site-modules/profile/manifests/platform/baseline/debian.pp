@@ -29,6 +29,7 @@ class profile::platform::baseline::debian {
 
   include profile::app::avahi
   include profile::app::webmin
+  include profile::app::shell_lib
 
   #include profile::app::backuppc::client
 
