@@ -70,7 +70,7 @@ class profile::app::kopia (
     ensure  => file,
     owner   => 'root',
     group   => 'Domain Admins',
-    mode    => '0640',
+    mode    => '0555',
     content => "export BWS_ACCESS_TOKEN=${bws_token}\n",
   }
 
