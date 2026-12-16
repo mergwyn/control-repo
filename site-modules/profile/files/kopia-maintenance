@@ -3,51 +3,69 @@
 # shellcheck source=/usr/local/lib/homelab/log.sh
 source /usr/local/lib/homelab/log.sh
 
-default_owner=default@default
-
 kopiacmd="/opt/scripts/bin/kopiacmd"
 
 source /etc/default/kopia
 
 [[ ${MAINTENANCE} == false ]] && exit 0
+default_owner=root@$(hostname -s)
 
+get_owner() {
+  kopia maintenance info --json 2>/dev/null | jq -er '.owner'
+  log_debug "Maintenance owner for repo ${repo} is ${repo}"
+}
+set_owner() {
+  log_info "Setting maintenance user for ${repo} to ${1}"
+  kopia maintenance set --owner="${1}"  2>/dev/null || log_error "Failed to set owner to ${1} for ${repo}"
+}
+
+exec 9>/tmp/kopia-maintenance.lock  # no permision to write to /run
+flock -n 9 || { log_warn "Maintenance already running, exiting"; exit 0; }
+
+reset_owner() {
+  [[ -n ${repo:-} ]] || return 0
+  log_info "Resetting maintenance user for ${repo} to ${owner}"
+  set_owner "${default_owner}" || log_error "Failed to reset owner for ${repo}"
+}
+trap reset_owner EXIT
+trap 'exit 130' INT TERM
+
+rc=0
 for repo in $(${kopiacmd} repo valid kopia) ; do
   log_notice "Starting maintenance for repo: ${repo}"
   LOGLEVEL=WARN ${kopiacmd} repo connect "${repo}"
   export KOPIA_CONFIG_PATH=~/.config/kopia/${repo}.config
 
-  kopia maintenance info
-
-  owner=$(kopia maintenance info --json | jq -er '.owner')
-  log_debug "Maintenance owner for repo ${repo} is ${repo}"
-  if [[ ${owner##*@} != $(hostname) ]] ; then
-    log_warn "Changing maintenance owner for ${repo} from ${owner} to me"
-    kopia maintenance set --owner=me 
-  fi
+  set_owner me  
   log_info "Running maintenance for ${repo}"
-  kopia maintenance run --full
-  if [[ -z ${owner} ]]  ; then
-    owner="default@default"
-    log_warn "Maintenance user for ${repo} not set, changing to ${owner}"
+  if ! kopia maintenance run --full; then
+    log_error "Maintenance FAILED for ${repo}"
+    rc+=1
   fi
-  log_info "Resetting maintenance user for ${repo} to ${owner}"
-  kopia maintenance set --owner="${owner:-${default_owner}}"
-  unset KOPIA_CONFIG_PATH
+
+  reset_owner
+
   log_notice "Maintenance complete for repo: ${repo}"
+  unset KOPIA_CONFIG_PATH repo
 done
 
+log_notice "Maintenance resulted in ${rc} errors"
 
+
+# Now ensure maintenance is set up on velero repos
+# No need to run maintence as velero does this
+default_owner=default@default
 for repo in $(${kopiacmd} repo valid velero) ; do
-  # kopia maintenance is handled by velero
   log_notice "Cleaning policies for repo: ${repo}"
   LOGLEVEL=WARN ${kopiacmd} repo connect "${repo}"
   export KOPIA_CONFIG_PATH=~/.config/kopia/${repo}.config
 
   # reset owner if needed
-  owner=$(kopia maintenance info --json | jq -er '.owner')
-  log_debug "Maintenance owner for repo ${repo} is ${repo}"
-  if [[ ${owner} != default@default ]] ; then
-    log_warn "owner is ${owner,} reset to default@default"
+  owner=$(get_owner) 
+  log_debug "Maintenance owner for repo ${repo} is ${owner}"
+  if [[ ${owner} != "${default_owner}" ]] ; then
+    log_warn "owner is ${owner} reset to default@default"
+    reset_owner
     kopia maintenance set --owner=default@default
   fi
 
@@ -57,6 +75,6 @@ for repo in $(${kopiacmd} repo valid velero) ; do
       kopia policy delete ${policy}
     fi
   done
+  unset KOPIA_CONFIG_PATH repo
 done
-
 
