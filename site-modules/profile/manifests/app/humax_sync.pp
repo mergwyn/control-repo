@@ -77,7 +77,7 @@ class profile::app::humax_sync (
       What=${humax_host}:${humax_export}
       Where=${humax_mount}
       Type=nfs
-      Options=rw,vers=3,proto=tcp,nolock,soft,timeo=100,retrans=2,noatime,nosuid,nodev,noexec,rsize=131072,wsize=131072
+      Options=rw,vers=3,proto=tcp,nolock,soft,timeo=100,retrans=2,noatime,nosuid,nodev,noexec
       TimeoutSec=15
       | EOT
     require => Package['nfs-common'],
