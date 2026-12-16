@@ -5,20 +5,22 @@ class profile::platform::baseline::debian::zfs::snapshotter::sanoid (
 ) {
   $keymap = { 'snap' => 'autosnap', 'clean' => 'autoprune', 'frequent' => 'frequently' }
 
+  $adopt_ensure = $adopt_script ? { true => 'file', default => absent }
   file { '/usr/local/sbin/adopt-pyznap-snapshots':
-    ensure => $adopt_script ? { true => file, default => absent },
+    ensure => $adopt_ensure,
     owner  => 'root',
     group  => 'root',
     mode   => '0750',
     source => 'puppet:///modules/profile/zfs/adopt-pyznap-snapshots.sh',
   }
 
+  $service_ensure = $ensure ? { 'present' => 'running', default => stopped }
   if $ensure == 'absent' {
     service { 'sanoid.timer':
       ensure => stopped,
       enable => false,
     }
-    -> file { ['/etc/sanoid/sanoid.conf','/etc/sanoid'] : ensure => absent }
+    -> file { ['/etc/sanoid/sanoid.conf','/etc/sanoid']: ensure => absent }
     -> package { 'sanoid': ensure => purged }
   } else {
     package { 'sanoid': ensure => installed }
@@ -32,7 +34,7 @@ class profile::platform::baseline::debian::zfs::snapshotter::sanoid (
       content => epp('profile/sanoid.conf.epp', { datasets => $datasets, keymap => $keymap }),
     }
     -> service { 'sanoid.timer':
-      ensure => $ensure ? { 'present' => running, default => stopped },
+      ensure => $service_ensure,
       enable => $ensure == 'present',
     }
   }
