@@ -171,12 +171,4 @@ class profile::app::humax_sync (
     timer_unit_overrides   => { 'Description' => 'Run humax-sync regularly' },
     require                => File[$script, "${bindir}/humax-name"],
   }
-
-  # Retire the polling daemon; delete this block once it has run everywhere
-  systemd::unit_file { 'humax-scan.service':
-    ensure => absent,
-    enable => false,
-    active => false,
-  }
-  file { "${bindir}/humax-scan": ensure => absent }
 }
