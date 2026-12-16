@@ -1,9 +1,23 @@
 version: 5
 
 defaults:
-  datadir: hiera_bws_data
+  # Resolve repository Hiera data from the control repo root.
+  datadir: ..
   data_hash: yaml_data
 
 hierarchy:
   - name: Test BWS token
-    path: data.yaml
+    path: spec/hiera_bws_data/data.yaml
+  - name: "YAML test hierarchy"
+    paths:
+      - "data/secrets.eyaml"
+      - "data/nodes/%{trusted.certname}-%{environment}.yaml"
+      - "data/nodes/%{trusted.certname}.yaml"
+      - "data/%{environment}.yaml"
+      - "data/role/%{trusted.extensions.pp_role}.yaml"
+      - "data/virtual/%{facts.virtual}_%{facts.os.name}.yaml"
+      - "data/os/%{facts.os.family}/%{facts.os.release.major}.yaml"
+      - "data/os/%{facts.os.name}/%{facts.os.release.major}.yaml"
+      - "data/os/%{facts.os.family}.yaml"
+      - "data/os/%{facts.os.name}.yaml"
+      - "data/common.yaml"
