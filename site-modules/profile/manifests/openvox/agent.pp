@@ -4,6 +4,17 @@ class profile::openvox::agent {
   include sudo
   include profile::openvox::repo
   include profile::openvox::monitoring
+  include profile::app::tools::bws
+
+  $bws_token = Sensitive(lookup('secrets::bws::puppet_token'))
+  file { '/etc/puppetlabs/puppet/bws_access_token':
+    ensure    => file,
+    owner     => 'root',
+    group     => 'root',
+    mode      => '0600',
+    content   => $bws_token,
+    show_diff => false,
+  }
 
   # make sure we match server major version
   $ver = split($server_facts['serverversion'], '\.')
