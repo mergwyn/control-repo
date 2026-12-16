@@ -1,0 +1,27 @@
+# @summary Installs shared bash libraries under /usr/local/lib/homelab
+#
+# @param dir  Install directory for the libraries
+# @param libs File names under files/shell/ to install into $dir
+class homelab::app::shell_lib (
+  Stdlib::Absolutepath $dir  = '/usr/local/lib/homelab',
+  Array[String[1]]     $libs = ['log.sh'],
+) {
+  file { $dir:
+    ensure => directory,
+    owner  => 'root',
+    group  => 'root',
+    mode   => '0755',
+  }
+
+  $libs.each |String[1] $lib| {
+    file { "${dir}/${lib}":
+      ensure       => file,
+      owner        => 'root',
+      group        => 'root',
+      mode         => '0644',
+      source       => "puppet:///modules/homelab/shell/${lib}",
+      validate_cmd => '/usr/bin/bash -n %',  # refuse to deploy a file with syntax errors
+      require      => File[$dir],
+    }
+  }
+}

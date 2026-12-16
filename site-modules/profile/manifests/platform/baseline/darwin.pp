@@ -58,4 +58,6 @@ class profile::platform::baseline::darwin {
     hasrestart => true,
     restart    => '/bin/launchctl kickstart -k system/com.openssh.sshd',
   }
+
+  include profile::app::shell_lib
 }
