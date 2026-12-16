@@ -15,9 +15,6 @@
 # @example Use with defaults
 #   include profile::app::humax_sync
 #
-# @example Override the sync interval in Hiera
-#   profile::app::humax_sync::interval: '1h'
-#
 # @param ensure
 #   'present' installs the mount, watcher, service and timers. 'absent' stops
 #   and disables them and removes the units and scripts.
@@ -30,8 +27,6 @@
 #   Full path of the humax-sync script.
 # @param first_run_delay
 #   Delay after the sync timer starts before the first run.
-# @param interval
-#   Delay between the end of one sync run and the start of the next.
 # @param humax_host
 #   Hostname of the Humax PVR. Used for the NFS mount and the reachability checks.
 # @param humax_export
@@ -45,7 +40,6 @@ class profile::app::humax_sync (
   Array[String]             $supplementary_groups = ['render'],
   Stdlib::Absolutepath      $script               = '/opt/scripts/bin/humax-sync',
   String                    $first_run_delay      = '5min',
-  String                    $interval             = '30min',
   String                    $humax_host           = 'humax.theclarkhome.com',
   String                    $humax_export         = '/mnt/hd2',
   Stdlib::Absolutepath      $humax_mount          = "/nfs/${humax_host}",
@@ -161,7 +155,7 @@ class profile::app::humax_sync (
     command                => $script,
     user                   => $user,
     on_active_sec          => $first_run_delay,
-    on_unit_inactive_sec   => $interval,
+    on_calendar            => '*-*-* 00..17:00,30:00',
     service_overrides      => $service_overrides,
     service_unit_overrides => {
       'Description'         => 'Sync Humax recordings to the NAS',
