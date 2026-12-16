@@ -2,7 +2,7 @@
 #
 # @param dir  Install directory for the libraries
 # @param libs File names under files/shell/ to install into $dir
-class homelab::app::shell_lib (
+class profile::app::shell_lib (
   Stdlib::Absolutepath $dir  = '/usr/local/lib/homelab',
   Array[String[1]]     $libs = ['log.sh'],
 ) {
