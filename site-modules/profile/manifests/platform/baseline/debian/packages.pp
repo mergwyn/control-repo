@@ -10,6 +10,7 @@ class profile::platform::baseline::debian::packages {
     'anacron',
     'gpg',
     'jq',
+    'curl',
     'sysstat',
     'btop',
     'inxi',
