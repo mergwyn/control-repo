@@ -53,12 +53,6 @@ class profile::app::humax_sync (
   # Unit names must match the path: /nfs/humax.theclarkhome.com -> nfs-humax.theclarkhome.com
   $unit = regsubst(regsubst($humax_mount, '^/', ''), '/', '-', 'G')
 
-  file { "${bindir}/humax-name":
-    ensure => $file_ensure,
-    source => 'puppet:///modules/profile/humax/humax-name',
-    mode   => '0555',
-  }
-
   # TODO clean up use of $script.  Does it need to be a parameter when
   # it is installed by pupppet?
 
