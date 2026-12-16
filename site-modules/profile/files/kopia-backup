@@ -24,7 +24,7 @@ for repo in ${REPOS} ; do
   IFS=, read -ra snaparray <<< "${SNAPS}"
   for snap in "${snaparray[@]}"; do
     log_info "Creating snapshot ${snap} in ${repo}"
-    kopia snapshot create ${ARGS} "${snap}" --force-hash=100 2>&1 | grep -v 'unknown or unsupported entry type'
+    kopia snapshot create ${ARGS} "${snap}" --force-hash=5 2>&1 | grep -v 'unknown or unsupported entry type'
   done
 
   unset KOPIA_CONFIG_PATH
