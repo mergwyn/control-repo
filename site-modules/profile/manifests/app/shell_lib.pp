@@ -19,7 +19,7 @@ class profile::app::shell_lib (
       owner        => 'root',
       group        => 'root',
       mode         => '0644',
-      source       => "puppet:///modules/homelab/shell/${lib}",
+      source       => "puppet:///modules/profile/shell/${lib}",
       validate_cmd => '/usr/bin/bash -n %',  # refuse to deploy a file with syntax errors
       require      => File[$dir],
     }
