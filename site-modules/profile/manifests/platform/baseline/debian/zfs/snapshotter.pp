@@ -57,8 +57,12 @@ class profile::platform::baseline::debian::zfs::snapshotter (
     default  => undef,
   }
 
+  $ensure_state = $apt_hook ? {
+    undef   => 'absent',
+    default => 'file',
+  }
   file { '/etc/apt/apt.conf.d/80-zfs-snapshot':
-    ensure  => $apt_hook ? { undef => absent, default => file },
+    ensure  => $ensure_state,
     content => "${apt_hook}\n",
     mode    => '0644',
   }

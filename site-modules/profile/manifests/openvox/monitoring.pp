@@ -32,14 +32,14 @@ class profile::openvox::monitoring {
   }
 
   systemd::timer_wrapper { 'openvox-prometheus':
-    ensure            => present,
-    command           => $script,
-    user              => 'root',
-    on_boot_sec       => '5min',
+    ensure             => present,
+    command            => $script,
+    user               => 'root',
+    on_boot_sec        => '5min',
     on_unit_active_sec => '5min',
-    service_overrides => {
+    service_overrides  => {
       'Type' => 'oneshot',
     },
-    require           => File[$script],
+    require            => File[$script],
   }
 }

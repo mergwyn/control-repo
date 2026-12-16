@@ -91,7 +91,9 @@ class profile::app::github_actions_runner (
   }
 
   ~> exec { 'restart-actions-runner-service':
-    command     => "/bin/systemctl restart $(/bin/systemctl list-unit-files --type=service | /bin/grep -o 'actions\.runner\.[^ ]*\.service' | /usr/bin/head -1)",
+    command     => @("CMD"/L),
+      /bin/systemctl restart $(/bin/systemctl list-unit-files --type=service | /bin/grep -o 'actions\.runner\.[^ ]*\.service' | /usr/bin/head -1)
+      |- CMD
     refreshonly => true,
   }
 
@@ -142,7 +144,11 @@ class profile::app::github_actions_runner (
   }
 
   -> exec { 'start-actions-runner-service':
-    command => "/bin/systemctl start $(/bin/systemctl list-unit-files --type=service | /bin/grep -o 'actions\.runner\.[^ ]*\.service' | /usr/bin/head -1)",
-    unless  => "/bin/systemctl is-active --quiet $(/bin/systemctl list-unit-files --type=service | /bin/grep -o 'actions\.runner\.[^ ]*\.service' | /usr/bin/head -1)",
+    command => @("CMD"/L),
+      /bin/systemctl start $(/bin/systemctl list-unit-files --type=service | /bin/grep -o 'actions\.runner\.[^ ]*\.service' | /usr/bin/head -1)
+      |- CMD
+    unless  => @("UNLESS"/L),
+      /bin/systemctl is-active --quiet $(/bin/systemctl list-unit-files --type=service | /bin/grep -o 'actions\.runner\.[^ ]*\.service' | /usr/bin/head -1)
+      |- UNLESS
   }
 }
