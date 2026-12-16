@@ -38,7 +38,7 @@ class profile::app::humax_sync (
   Enum['present', 'absent'] $ensure               = 'present',
   String                    $user                 = 'media',
   Array[String]             $supplementary_groups = ['render'],
-  Stdlib::Absolutepath      $script               = '/opt/scripts/bin/humax-sync',
+  Stdlib::Absolutepath      $script               = '/usr/local/bin/humax-sync',
   String                    $first_run_delay      = '5min',
   String                    $humax_host           = 'humax.theclarkhome.com',
   String                    $humax_export         = '/mnt/hd2',
@@ -53,16 +53,26 @@ class profile::app::humax_sync (
   # Unit names must match the path: /nfs/humax.theclarkhome.com -> nfs-humax.theclarkhome.com
   $unit = regsubst(regsubst($humax_mount, '^/', ''), '/', '-', 'G')
 
-  file { $script:
-    ensure => $file_ensure,
-    source => 'puppet:///modules/profile/humax/humax-sync',
-    mode   => '0555',
-  }
-
   file { "${bindir}/humax-name":
     ensure => $file_ensure,
     source => 'puppet:///modules/profile/humax/humax-name',
     mode   => '0555',
+  }
+
+  # TODO clean up use of $script.  Does it need to be a parameter when
+  # it is installed by pupppet?
+
+  # Install commands
+  $cmds = ['humax-sync', 'humax-name', 'humax-scan']
+  $cmds.each |String[1] $cmd| {
+    file { "${bindir}/${cmd}":
+      ensure       => file,
+      owner        => 'root',
+      group        => 'root',
+      mode         => '0555',
+      source       => "puppet:///modules/profile/humax/${cmd}",
+      validate_cmd => '/usr/bin/bash -n %',  # refuse to deploy a file with syntax errors
+    }
   }
 
   # ---- Mount: on demand, released when idle ---------------------------------
