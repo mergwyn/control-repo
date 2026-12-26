@@ -69,6 +69,13 @@ class profile::app::humax_sync (
     }
   }
 
+  # TODO add /etc/default/humax-sync and setting of variables from secrets:
+  # SONARR_API_KEY
+  # SONARR_URL
+  # SONARR_ROOT_FOLDER
+  # PLEX_URL
+  # PLEX_TOKEN
+
   # ---- Mount: on demand, released when idle ---------------------------------
   # Not enabled or started: the automount triggers it.
   systemd::unit_file { "${unit}.mount":
