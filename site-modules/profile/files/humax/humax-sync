@@ -24,6 +24,7 @@
 #      loss); interlaced video is deinterlaced and re-encoded on the GPU. Audio is
 #      always re-encoded to AAC. If a copy fails the checks, the GPU path is tried.
 #   5. Empties NAS trash older than TRASH_DAYS.
+#   6. If PLEX_URL is set, asks Plex to scan just the folders that changed.
 #
 # ^C (or SIGTERM) stops the whole run: ffmpeg is stopped, the partial file is
 # removed, and nothing further is processed.
@@ -64,6 +65,12 @@ VIDEO_QUALITY=${VIDEO_QUALITY:-19}         # -global_quality, lower = better
 AUDIO_BITRATE=${AUDIO_BITRATE:-256k}
 MIN_AGE_MIN=${MIN_AGE_MIN:-10}             # ignore files changed within this many minutes
 TRASH_DAYS=${TRASH_DAYS:-7}                # keep NAS trash this long
+PLEX_URL=${PLEX_URL:-}                      # e.g. http://plex:32400; empty = no Plex scans
+PLEX_TOKEN=${PLEX_TOKEN:-}
+PLEX_ROOT=${PLEX_ROOT:-/data/humax}         # DEST_DIR as Plex sees it
+PLEX_SECTION_TV=${PLEX_SECTION_TV:-1}       # Plex library section IDs
+PLEX_SECTION_FILMS=${PLEX_SECTION_FILMS:-2}
+PLEX_SECTION_OTHER=${PLEX_SECTION_OTHER:-7}
 MAX_DELETES=${MAX_DELETES:-20}             # abort if one run would delete more than this
 REQUIRE_MOUNTPOINT=${REQUIRE_MOUNTPOINT:-yes}
 LOCK_FILE=${LOCK_FILE:-/tmp/humax-sync.lock}
@@ -157,12 +164,51 @@ trash_humax() {
   done
 }
 
+# ---- Plex -------------------------------------------------------------------
+# Folders changed this run (copies and NAS trash). Scanned once each when the run
+# ends, by the EXIT trap, so an interrupted or failed run is covered too.
+declare -A PLEX_DIRS=()
+plex_mark() { [[ -z $PLEX_URL ]] || PLEX_DIRS["$1"]=1; }
+
+plex_refresh() {
+  local id=$1 path=$2
+  if [[ -n $DRYRUN ]]; then log "DRY-RUN: Plex scan, section $id: $path"; return 0; fi
+  if curl -fsS -G --connect-timeout 5 --max-time 20 -H @<(printf 'X-Plex-Token: %s\n' "$PLEX_TOKEN") \
+       --data-urlencode "path=$path" "$PLEX_URL/library/sections/$id/refresh" >/dev/null; then
+    debug "Plex scan requested, section $id: $path"
+  else
+    warn "Plex scan failed, section $id: $path"
+  fi
+}
+
+plex_scan() {
+  local dir rel lib id
+  local -A scans=()                          # Plex-relative folder -> section ID
+  [[ -n $PLEX_URL ]] || return 0
+  [[ -n $PLEX_TOKEN ]] || { warn "PLEX_URL is set but PLEX_TOKEN is not, skipping Plex scan"; return 0; }
+  for dir in "${!PLEX_DIRS[@]}"; do
+    rel=${dir#"$DEST_DIR"/}; lib=${rel%%/*}
+    case $lib in
+      TV)    id=$PLEX_SECTION_TV ;;
+      Films) id=$PLEX_SECTION_FILMS ;;
+      Other) id=$PLEX_SECTION_OTHER ;;
+      *)     continue ;;
+    esac
+    # A trashed file may have emptied its folder: scan the nearest folder left.
+    while [[ ! -d $dir && $dir != "$DEST_DIR/$lib" ]]; do dir=${dir%/*}; done
+    scans["${dir#"$DEST_DIR"/}"]=$id
+  done
+  for rel in "${!scans[@]}"; do plex_refresh "${scans[$rel]}" "$PLEX_ROOT/$rel"; done
+  PLEX_DIRS=()
+}
+
 # NAS: move the file to .Trash, keeping the folder layout.
 trash_nas() {
   local f=$1 rel target
   rel=${f#"$DEST_DIR"}
   target="$TRASH${rel%/*}"
   run mkdir -p "$target" && run mv "$f" "$target/" && run touch "$target/${f##*/}" || return 1
+  plex_mark "${f%/*}"
   prune_empty "${f%/*}"
 }
 
@@ -403,6 +449,7 @@ copy_new() {
     run mkdir -p "$out_dir" || continue
     if transfer "$f" "$out"; then
       record "$out" "$f"
+      plex_mark "$out_dir"
     else
       warn "copy failed: $f"
     fi
@@ -426,6 +473,7 @@ case $VIDEO_MODE in
 esac
 
 need=(hmt2k humax-name flock timeout mountpoint awk)
+[[ -z $PLEX_URL ]] || need+=(curl)
 [[ $OUT_EXT == ts ]] || need+=(ffmpeg ffprobe)
 for cmd in "${need[@]}"; do
   command -v "$cmd" >/dev/null || { warn "required command not found in PATH: $cmd"; exit 1; }
@@ -439,6 +487,7 @@ fi
 
 exec 9>"$LOCK_FILE"
 flock -n 9 || { debug "already running"; exit 0; }
+trap plex_scan EXIT        # also runs after ^C (on_interrupt exits) or an error exit
 
 humax_up || { debug "Humax not available, nothing to do"; exit 0; }
 [[ -d $DEST_DIR ]] || { warn "DEST_DIR not found: $DEST_DIR"; exit 1; }
