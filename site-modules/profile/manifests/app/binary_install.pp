@@ -79,10 +79,7 @@ define profile::app::binary_install (
   }
 
   # Ensure required download/archive tools are available.
-  # package { 'curl':
-  #   ensure => installed,
-  # }
-
+  # curl is installed by the Debian baseline package class.
   if $archive == 'zip' {
     package { 'unzip':
       ensure => installed,

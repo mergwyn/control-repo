@@ -1,14 +1,14 @@
 require 'spec_helper'
 require 'json'
 
-describe 'bitwarden::secret' do
-  let(:module_path) do
-    [
-      File.expand_path('../../site-modules', __dir__),
-      File.expand_path('../fixtures/modules', __dir__),
-    ].join(File::PATH_SEPARATOR)
-  end
+RSpec.configure do |config|
+  config.module_path = [
+    File.expand_path('../../site-modules', __dir__),
+    File.expand_path('../fixtures/modules', __dir__),
+  ].join(File::PATH_SEPARATOR)
+end
 
+describe 'bitwarden::secret', type: :puppet_function do
   let(:token_path) { '/etc/puppetlabs/puppet/bws_access_token' }
   let(:executable) { '/usr/local/bin/bws' }
   let(:token) { 'test-token-value' }
