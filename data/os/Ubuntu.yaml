@@ -15,7 +15,6 @@ profile::platform::baseline::files::objects:
 profile::platform::baseline::packages::defaults:
   ensure:                                         present
 profile::platform::baseline::packages::objects:
-  curl:                                           {}
   ubuntu-standard:                                {}
   update-notifier-common:                         {}
   landscape-common:                               {}
@@ -40,14 +39,14 @@ lxd::preseed:
   - config:
       boot.autostart.delay: "30"
       snapshots.expiry: 2d
-      snapshots.schedule: 15 * * * * 
+      snapshots.schedule: 15 * * * *
     description: Default LXD profile
     devices:
       eth0:
         name: eth0
         nictype: bridged
-        parent: br0 
-        type: nic 
+        parent: br0
+        type: nic
       root:
         path: /
         pool: default
