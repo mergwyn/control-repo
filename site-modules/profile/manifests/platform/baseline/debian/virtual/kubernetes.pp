@@ -24,7 +24,7 @@ class profile::platform::baseline::debian::virtual::kubernetes (
       }
       sysctl { 'net.ipv4.ip_local_port_range':
         ensure => present,
-        value  => '10240 65000',
+        value  => '32768 60999',
         target => '/etc/sysctl.d/99-homeassistant.conf',
       }
       sysctl { 'net.ipv4.tcp_tw_reuse':
