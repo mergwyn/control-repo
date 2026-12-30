@@ -96,7 +96,7 @@ class profile::app::humax_sync (
     'SONARR_ROOT_FOLDER':
       value => '/data/humax/TV',
       ;
-    'SONARR_API_KEY':
+    'SONARR_API_KEY_NEW':
       value => Deferred('bitwarden::secret', [$sonarr_secret_id, 'key_value', 'SONARR__AUTH__API_KEY']),
       ;
   }

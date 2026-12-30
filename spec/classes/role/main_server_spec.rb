@@ -1,4 +1,6 @@
 require 'spec_helper'
+require 'json'
+require 'open3'
 
 describe 'role::main_server' do
   on_supported_os.each do |os, os_facts|
@@ -17,6 +19,23 @@ describe 'role::main_server' do
       end
       let(:trusted_facts) { { 'pp_role' => 'main_server' } }
       let(:node) { 'unittest.theclarkhome.com' }
+      before do
+        token_path = '/etc/puppetlabs/puppet/bws_access_token'
+        executable = '/usr/local/bin/bws'
+        allow(File).to receive(:file?).and_call_original
+        allow(File).to receive(:readable?).and_call_original
+        allow(File).to receive(:executable?).and_call_original
+        allow(File).to receive(:read).and_call_original
+        allow(File).to receive(:file?).with(token_path).and_return(true)
+        allow(File).to receive(:readable?).with(token_path).and_return(true)
+        allow(File).to receive(:executable?).with(executable).and_return(true)
+        allow(File).to receive(:read).with(token_path).and_return("test-token\n")
+        allow(Open3).to receive(:capture3).and_return([
+          { 'value' => "PLEX_TOKEN: test-plex-token\nSONARR__AUTH__API_KEY: test-sonarr-key" }.to_json,
+          '',
+          instance_double(Process::Status, success?: true),
+        ])
+      end
       let(:pre_condition) do
         <<-PUPPET
           # Mock the PuppetDB function
