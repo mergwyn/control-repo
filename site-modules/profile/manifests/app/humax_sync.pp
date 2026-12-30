@@ -69,21 +69,24 @@ class profile::app::humax_sync (
     }
   }
 
-  $plex_token =  Deferred('unwrap', [
-    Deferred('bitwarden::secret', ['c3e91e1-ea8a-4112-870d-b13101194ab4']),
-  ])
+  file { '/etc/default/humax-sync':
+    ensure => file,
+    owner  => $user,
+    group  => $user,
+    mode   => '0600',
+  }
+
+  $plex_secret_id = '5c97dcad-3cda-4e34-b3c3-b52a00ff84c1'
   shellvar {
     default:
-      ensure => present,
-      target => '/etc/default/humax-sync',
+      ensure    => present,
+      target    => '/etc/default/humax-sync',
+      require   => File['/etc/default/humax-sync'],
       ;
-    'PLEX_TOKEN': value => $plex_token, ;
-    # TODO add
-    # SONARR_API_KEY
-    # SONARR_URL
-    # SONARR_ROOT_FOLDER
-    # PLEX_URL
-    # PLEX_TOKEN
+    'PLEX_TOKEN':         value => $plex_token =  Deferred('bitwarden::secret', [$plex_secret_id]), ;
+    'PLEX_URL':           value => 'http://plex.theclarkhome.com:32400', ;
+    'SONARR_URL':         value => 'https://sonarr.theclarkhome.com', ;
+    'SONARR_ROOT_FOLDER': value => '/data/humax/TV', ;
   }
 
   # ---- Mount: on demand, released when idle ---------------------------------
