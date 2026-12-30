@@ -69,7 +69,7 @@ class profile::app::humax_sync (
     }
   }
 
-  $plex_token = Deferred('bitwarden::secret', ['3c3e91e1-ea8a-4112-870d-b13101194ab4','PLEX_TOKEN'])  # TODO how to select 'PLEX_TOKEN' key from secret
+  $plex_token = Deferred('bitwarden::secret', ['3c3e91e1-ea8a-4112-870d-b13101194ab4','key_value'])  # TODO how to select 'PLEX_TOKEN' key from secret
   shellvar {
     default:
       ensure => present,
