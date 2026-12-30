@@ -69,11 +69,9 @@ class profile::app::humax_sync (
     }
   }
 
-  $plex_token = Sensitive(
-    Deferred('unwrap', [
-      Deferred('bitwarden::secret', ['c3e91e1-ea8a-4112-870d-b13101194ab4']),
-    ])
-  )
+  $plex_token =  Deferred('unwrap', [
+    Deferred('bitwarden::secret', ['c3e91e1-ea8a-4112-870d-b13101194ab4']),
+  ])
   shellvar {
     default:
       ensure => present,
