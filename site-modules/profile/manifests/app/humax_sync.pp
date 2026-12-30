@@ -83,7 +83,7 @@ class profile::app::humax_sync (
       target    => '/etc/default/humax-sync',
       require   => File['/etc/default/humax-sync'],
       ;
-    'PLEX_TOKEN':         value => $plex_token =  Deferred('bitwarden::secret', [$plex_secret_id]), ;
+    'PLEX_TOKEN':         value => Deferred('bitwarden::secret', [$plex_secret_id]), ;
     'PLEX_URL':           value => 'http://plex.theclarkhome.com:32400', ;
     'SONARR_URL':         value => 'https://sonarr.theclarkhome.com', ;
     'SONARR_ROOT_FOLDER': value => '/data/humax/TV', ;
