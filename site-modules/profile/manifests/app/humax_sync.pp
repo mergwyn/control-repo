@@ -72,7 +72,7 @@ class profile::app::humax_sync (
   file { '/etc/default/humax-sync':
     ensure => file,
     owner  => $user,
-    group  => $user,
+    group  => 'adm',
     mode   => '0600',
   }
 
