@@ -69,12 +69,20 @@ class profile::app::humax_sync (
     }
   }
 
-  # TODO add /etc/default/humax-sync and setting of variables from secrets:
-  # SONARR_API_KEY
-  # SONARR_URL
-  # SONARR_ROOT_FOLDER
-  # PLEX_URL
-  # PLEX_TOKEN
+  $plex_token = Deferred('bitwarden::secret', ['3c3e91e1-ea8a-4112-870d-b13101194ab4','PLEX_TOKEN'])  # TODO how to select 'PLEX_TOKEN' key from secret
+  shellvar {
+    default:
+      ensure => present,
+      target => '/etc/default/humax-sync',
+      ;
+    'PLEX_TOKEN': value => $plex_token, ;
+    # TODO add
+    # SONARR_API_KEY
+    # SONARR_URL
+    # SONARR_ROOT_FOLDER
+    # PLEX_URL
+    # PLEX_TOKEN
+  }
 
   # ---- Mount: on demand, released when idle ---------------------------------
   # Not enabled or started: the automount triggers it.

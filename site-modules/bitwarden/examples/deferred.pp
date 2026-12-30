@@ -2,6 +2,9 @@
 # preprocessing disabled and order consumers after both prerequisites below.
 include profile::openvox::agent
 
+# for a secert as a key/value pair:
+$api_token = Deferred('bitwarden::secret', ['00000000-0000-0000-0000-000000000000', 'key_value'])
+# or for a secret as plain text
 $api_token = Deferred('bitwarden::secret', ['00000000-0000-0000-0000-000000000000'])
 
 file { '/root/example-api-token':

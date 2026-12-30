@@ -9,9 +9,10 @@ require 'open3'
 Puppet::Functions.create_function(:'bitwarden::secret') do
   dispatch :secret do
     param 'String', :secret_id
+    optional_param "Enum['string', 'key_value']", :format
   end
 
-  def secret(secret_id)
+  def secret(secret_id, format = 'string')
     token_path = '/etc/puppetlabs/puppet/bws_access_token'
     executable = '/usr/local/bin/bws'
 
@@ -48,6 +49,17 @@ Puppet::Functions.create_function(:'bitwarden::secret') do
 
     unless value.is_a?(String)
       raise Puppet::Error, 'Bitwarden CLI returned a secret value that is not a string'
+    end
+
+    if format == 'key_value'
+      separator = value.index(':')
+      raise Puppet::Error, 'Bitwarden secret value must contain a key and value separated by a colon' unless separator
+
+      key = value[0...separator].strip
+      parsed_value = value[(separator + 1)..].strip
+      raise Puppet::Error, 'Bitwarden secret value is missing a key before the colon' if key.empty?
+
+      value = { key => parsed_value }
     end
 
     Puppet::Pops::Types::PSensitiveType::Sensitive.new(value)

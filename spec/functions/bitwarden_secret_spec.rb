@@ -34,6 +34,37 @@ describe 'bitwarden::secret', type: :puppet_function do
     is_expected.to run.with_params(secret_id).and_return(sensitive)
   end
 
+  it 'parses key and value text into a Sensitive hash, preserving later colons' do
+    allow(Open3).to receive(:capture3).and_return([
+      { 'value' => '  api_key  :  first:second:third  ' }.to_json, '', success_status
+    ])
+    sensitive = Puppet::Pops::Types::PSensitiveType::Sensitive.new('api_key' => 'first:second:third')
+
+    is_expected.to run.with_params(secret_id, 'key_value').and_return(sensitive)
+  end
+
+  it 'raises a sanitized error when key and value text has no colon' do
+    allow(Open3).to receive(:capture3).and_return([
+      { 'value' => "#{secret_value}-malformed-#{token}" }.to_json, '', success_status
+    ])
+
+    is_expected.to run.with_params(secret_id, 'key_value').and_raise_error(
+      Puppet::Error,
+      'Bitwarden secret value must contain a key and value separated by a colon'
+    )
+  end
+
+  it 'raises a sanitized error when key and value text has an empty key' do
+    allow(Open3).to receive(:capture3).and_return([
+      { 'value' => "  : #{secret_value}-#{token}" }.to_json, '', success_status
+    ])
+
+    is_expected.to run.with_params(secret_id, 'key_value').and_raise_error(
+      Puppet::Error,
+      'Bitwarden secret value is missing a key before the colon'
+    )
+  end
+
   it 'passes BWS the UUID as an argument and the token only in the child environment' do
     is_expected.to run.with_params(secret_id)
 
