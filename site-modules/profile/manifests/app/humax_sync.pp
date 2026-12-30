@@ -77,6 +77,7 @@ class profile::app::humax_sync (
   }
 
   $plex_secret_id = '5c97dcad-3cda-4e34-b3c3-b52a00ff84c1'
+  $sonarr_secret_id = '74ed3c08-93b7-46f0-bc1f-b35f01063595'
   shellvar {
     default:
       ensure    => present,
@@ -87,6 +88,7 @@ class profile::app::humax_sync (
     'PLEX_URL':           value => 'http://plex.theclarkhome.com:32400', ;
     'SONARR_URL':         value => 'https://sonarr.theclarkhome.com', ;
     'SONARR_ROOT_FOLDER': value => '/data/humax/TV', ;
+    'SONARR_API_KEY':     value => Deferred('bitwarden::secret', [$sonarr_secret_id, key_value, 'SONARR__AUTH__API_KEY']), ;
   }
 
   # ---- Mount: on demand, released when idle ---------------------------------

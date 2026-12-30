@@ -43,6 +43,15 @@ describe 'bitwarden::secret', type: :puppet_function do
     is_expected.to run.with_params(secret_id, 'key_value').and_return(sensitive)
   end
 
+  it 'selects a requested key as a Sensitive string' do
+    allow(Open3).to receive(:capture3).and_return([
+      { 'value' => "PLEX_TOKEN:  plex:token:with:colons\nOTHER: value" }.to_json, '', success_status
+    ])
+    sensitive = Puppet::Pops::Types::PSensitiveType::Sensitive.new('plex:token:with:colons')
+
+    is_expected.to run.with_params(secret_id, 'key_value', 'PLEX_TOKEN').and_return(sensitive)
+  end
+
   it 'raises a sanitized error when key and value text has no colon' do
     allow(Open3).to receive(:capture3).and_return([
       { 'value' => "#{secret_value}-malformed-#{token}" }.to_json, '', success_status
@@ -50,7 +59,7 @@ describe 'bitwarden::secret', type: :puppet_function do
 
     is_expected.to run.with_params(secret_id, 'key_value').and_raise_error(
       Puppet::Error,
-      'Bitwarden secret value must contain a key and value separated by a colon'
+      'Bitwarden secret contains a pair without a colon'
     )
   end
 
@@ -61,7 +70,18 @@ describe 'bitwarden::secret', type: :puppet_function do
 
     is_expected.to run.with_params(secret_id, 'key_value').and_raise_error(
       Puppet::Error,
-      'Bitwarden secret value is missing a key before the colon'
+      'Bitwarden secret contains a pair with an empty key'
+    )
+  end
+
+  it 'reports a missing requested key without exposing secret contents or credentials' do
+    allow(Open3).to receive(:capture3).and_return([
+      { 'value' => "AVAILABLE: #{secret_value}-#{token}" }.to_json, "stderr-#{token}", success_status
+    ])
+
+    is_expected.to run.with_params(secret_id, 'key_value', 'PLEX_TOKEN').and_raise_error(
+      Puppet::Error,
+      'Requested key was not found in the Bitwarden secret'
     )
   end
 

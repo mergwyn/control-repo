@@ -10,9 +10,10 @@ Puppet::Functions.create_function(:'bitwarden::secret') do
   dispatch :secret do
     param 'String', :secret_id
     optional_param "Enum['string', 'key_value']", :format
+    optional_param 'String', :key
   end
 
-  def secret(secret_id, format = 'string')
+  def secret(secret_id, format = 'string', requested_key = nil)
     token_path = '/etc/puppetlabs/puppet/bws_access_token'
     executable = '/usr/local/bin/bws'
 
@@ -52,14 +53,28 @@ Puppet::Functions.create_function(:'bitwarden::secret') do
     end
 
     if format == 'key_value'
-      separator = value.index(':')
-      raise Puppet::Error, 'Bitwarden secret value must contain a key and value separated by a colon' unless separator
+      pairs = {}
+      value.each_line do |line|
+        next if line.strip.empty?
 
-      key = value[0...separator].strip
-      parsed_value = value[(separator + 1)..].strip
-      raise Puppet::Error, 'Bitwarden secret value is missing a key before the colon' if key.empty?
+        separator = line.index(':')
+        raise Puppet::Error, 'Bitwarden secret contains a pair without a colon' unless separator
 
-      value = { key => parsed_value }
+        pair_key = line[0...separator].strip
+        raise Puppet::Error, 'Bitwarden secret contains a pair with an empty key' if pair_key.empty?
+
+        pairs[pair_key] = line[(separator + 1)..].strip
+      end
+
+      if requested_key
+        unless pairs.key?(requested_key)
+          raise Puppet::Error, 'Requested key was not found in the Bitwarden secret'
+        end
+
+        value = pairs.fetch(requested_key)
+      else
+        value = pairs
+      end
     end
 
     Puppet::Pops::Types::PSensitiveType::Sensitive.new(value)
