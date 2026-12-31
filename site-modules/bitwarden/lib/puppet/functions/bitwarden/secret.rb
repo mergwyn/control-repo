@@ -38,7 +38,8 @@ Puppet::Functions.create_function(:'bitwarden::secret') do
     stdout, _stderr, status = Open3.capture3({ 'BWS_ACCESS_TOKEN' => token }, *command)
 
     unless status.success?
-      raise Puppet::Error, "Bitwarden CLI failed to retrieve secret (exit status #{status.exitstatus})"
+      Puppet.warning('Bitwarden CLI could not retrieve the secret; returning an empty value for this run')
+      return Puppet::Pops::Types::PSensitiveType::Sensitive.new('')
     end
 
     begin

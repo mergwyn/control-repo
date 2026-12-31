@@ -81,7 +81,7 @@ class profile::app::humax_sync (
   shellvar {
     default:
       ensure  => present,
-      quoted  => "double",
+      quoted  => 'double',
       target  => '/etc/default/humax-sync',
       require => File['/etc/default/humax-sync', '/etc/puppetlabs/puppet/bws_access_token'],
       ;
@@ -90,12 +90,6 @@ class profile::app::humax_sync (
       ;
     'PLEX_URL':
       value => 'http://plex.theclarkhome.com:32400',
-      ;
-    'SONARR_URL':
-      value => 'https://sonarr.theclarkhome.com',
-      ;
-    'SONARR_ROOT_FOLDER':
-      value => '/data/humax/TV',
       ;
     'SONARR_API_KEY':
       value => Deferred('bitwarden::secret', [$sonarr_secret_id, 'SONARR__AUTH__API_KEY']),

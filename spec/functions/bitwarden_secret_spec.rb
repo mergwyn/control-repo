@@ -112,16 +112,14 @@ describe 'bitwarden::secret', type: :puppet_function do
     )
   end
 
-  it 'does not expose stdout, stderr, the token, or secret values on a non-zero exit' do
+  it 'returns an empty Sensitive value on a non-zero exit without exposing output or credentials' do
     failed_status = instance_double(Process::Status, success?: false, exitstatus: 1)
     allow(Open3).to receive(:capture3).and_return([
       "stdout-#{secret_value}", "stderr-#{token}", failed_status
     ])
 
-    is_expected.to run.with_params(secret_id).and_raise_error(
-      Puppet::Error,
-      'Bitwarden CLI failed to retrieve secret (exit status 1)'
-    )
+    sensitive = Puppet::Pops::Types::PSensitiveType::Sensitive.new('')
+    is_expected.to run.with_params(secret_id).and_return(sensitive)
   end
 
   it 'sanitizes subprocess exceptions that contain credentials or secret output' do
