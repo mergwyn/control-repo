@@ -124,6 +124,7 @@ class profile::app::github_actions_runner (
     command => "/usr/bin/curl -fsSL -X POST -H 'Authorization: token ${github_pat.unwrap}' -H 'Accept: application/vnd.github+json' https://api.github.com/repos/${repo}/actions/runners/registration-token | /usr/bin/jq -r .token > ${install_dir}/.reg_token",
     user    => $runner_user,
     path    => ['/usr/bin', '/bin'],
+    unless  => "/usr/bin/test -f ${install_dir}/.runner",
   }
 
   -> exec { 'configure-actions-runner':
