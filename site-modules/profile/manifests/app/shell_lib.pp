@@ -17,7 +17,7 @@ class profile::app::shell_lib (
     file { "${dir}/${lib}":
       ensure       => file,
       owner        => 'root',
-      group        => 'root',
+      group        => '0',   # TODO workaround for Darwin not having a root group
       mode         => '0644',
       source       => "puppet:///modules/profile/shell/${lib}",
       validate_cmd => '/usr/bin/bash -n %',  # refuse to deploy a file with syntax errors
