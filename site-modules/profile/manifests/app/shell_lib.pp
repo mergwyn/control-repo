@@ -20,7 +20,7 @@ class profile::app::shell_lib (
       group        => '0',   # TODO workaround for Darwin not having a root group
       mode         => '0644',
       source       => "puppet:///modules/profile/shell/${lib}",
-      validate_cmd => '/usr/bin/bash -n %',  # refuse to deploy a file with syntax errors
+      validate_cmd => '/usr/bin/env bash -n %',  # refuse to deploy a file with syntax errors
       require      => File[$dir],
     }
   }
