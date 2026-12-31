@@ -109,10 +109,13 @@ class profile::app::github_actions_runner (
     require => File[$install_dir],
   }
 
-  -> exec { 'extract-actions-runner':
-    command => "/bin/tar xzf ${tarball} -C ${install_dir}",
-    creates => "${install_dir}/config.sh",
-    user    => $runner_user,
+  # Extract only when the installed runner version differs.
+  exec { 'extract-actions-runner':
+    command     => "/bin/tar xzf ${tarball} -C ${install_dir}",
+    unless      => "/bin/bash -c 'test \"$(cd ${install_dir} && ./bin/Runner.Listener --version)\" = \"${version}\"'",
+    user        => $runner_user,
+    require     => Exec['download-actions-runner'],
+    notify      => Exec['restart-actions-runner-service'],
   }
 
   # Mint a fresh registration token every run; harmless if unused since
