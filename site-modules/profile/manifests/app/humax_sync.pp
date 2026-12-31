@@ -83,7 +83,7 @@ class profile::app::humax_sync (
       ensure  => present,
       quote   => double,
       target  => '/etc/default/humax-sync',
-      require => File['/etc/default/humax-sync', /etc/puppetlabs/puppet/bws_access_token'],
+      require => File['/etc/default/humax-sync', '/etc/puppetlabs/puppet/bws_access_token'],
       ;
     'PLEX_TOKEN':
       value => Deferred('bitwarden::secret', [$plex_secret_id]),
