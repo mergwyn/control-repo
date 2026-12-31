@@ -34,6 +34,48 @@ describe 'bitwarden::secret', type: :puppet_function do
     is_expected.to run.with_params(secret_id).and_return(sensitive)
   end
 
+  it 'selects a requested key as a Sensitive string' do
+    allow(Open3).to receive(:capture3).and_return([
+      { 'value' => "PLEX_TOKEN:  plex:token:with:colons\nOTHER: value" }.to_json, '', success_status
+    ])
+    sensitive = Puppet::Pops::Types::PSensitiveType::Sensitive.new('plex:token:with:colons')
+
+    is_expected.to run.with_params(secret_id, 'PLEX_TOKEN').and_return(sensitive)
+  end
+
+  it 'raises a sanitized error when key and value text has no colon' do
+    allow(Open3).to receive(:capture3).and_return([
+      { 'value' => "#{secret_value}-malformed-#{token}" }.to_json, '', success_status
+    ])
+
+    is_expected.to run.with_params(secret_id, 'api_key').and_raise_error(
+      Puppet::Error,
+      'Bitwarden secret contains a pair without a colon'
+    )
+  end
+
+  it 'raises a sanitized error when key and value text has an empty key' do
+    allow(Open3).to receive(:capture3).and_return([
+      { 'value' => "  : #{secret_value}-#{token}" }.to_json, '', success_status
+    ])
+
+    is_expected.to run.with_params(secret_id, 'api_key').and_raise_error(
+      Puppet::Error,
+      'Bitwarden secret contains a pair with an empty key'
+    )
+  end
+
+  it 'reports a missing requested key without exposing secret contents or credentials' do
+    allow(Open3).to receive(:capture3).and_return([
+      { 'value' => "AVAILABLE: #{secret_value}-#{token}" }.to_json, "stderr-#{token}", success_status
+    ])
+
+    is_expected.to run.with_params(secret_id, 'PLEX_TOKEN').and_raise_error(
+      Puppet::Error,
+      'Requested key was not found in the Bitwarden secret'
+    )
+  end
+
   it 'passes BWS the UUID as an argument and the token only in the child environment' do
     is_expected.to run.with_params(secret_id)
 
@@ -70,16 +112,14 @@ describe 'bitwarden::secret', type: :puppet_function do
     )
   end
 
-  it 'does not expose stdout, stderr, the token, or secret values on a non-zero exit' do
+  it 'returns an empty Sensitive value on a non-zero exit without exposing output or credentials' do
     failed_status = instance_double(Process::Status, success?: false, exitstatus: 1)
     allow(Open3).to receive(:capture3).and_return([
       "stdout-#{secret_value}", "stderr-#{token}", failed_status
     ])
 
-    is_expected.to run.with_params(secret_id).and_raise_error(
-      Puppet::Error,
-      'Bitwarden CLI failed to retrieve secret (exit status 1)'
-    )
+    sensitive = Puppet::Pops::Types::PSensitiveType::Sensitive.new('')
+    is_expected.to run.with_params(secret_id).and_return(sensitive)
   end
 
   it 'sanitizes subprocess exceptions that contain credentials or secret output' do

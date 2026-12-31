@@ -69,12 +69,32 @@ class profile::app::humax_sync (
     }
   }
 
-  # TODO add /etc/default/humax-sync and setting of variables from secrets:
-  # SONARR_API_KEY
-  # SONARR_URL
-  # SONARR_ROOT_FOLDER
-  # PLEX_URL
-  # PLEX_TOKEN
+  file { '/etc/default/humax-sync':
+    ensure => file,
+    owner  => $user,
+    group  => 'adm',
+    mode   => '0600',
+  }
+
+  $plex_secret_id = '5c97dcad-3cda-4e34-b3c3-b52a00ff84c1'
+  $sonarr_secret_id = '74ed3c08-93b7-46f0-bc1f-b35f01063595'
+  shellvar {
+    default:
+      ensure  => present,
+      quoted  => 'double',
+      target  => '/etc/default/humax-sync',
+      require => File['/etc/default/humax-sync', '/etc/puppetlabs/puppet/bws_access_token'],
+      ;
+    'PLEX_TOKEN':
+      value => Deferred('bitwarden::secret', [$plex_secret_id]),
+      ;
+    'PLEX_URL':
+      value => 'http://plex.theclarkhome.com:32400',
+      ;
+    'SONARR_API_KEY':
+      value => Deferred('bitwarden::secret', [$sonarr_secret_id, 'SONARR__AUTH__API_KEY']),
+      ;
+  }
 
   # ---- Mount: on demand, released when idle ---------------------------------
   # Not enabled or started: the automount triggers it.

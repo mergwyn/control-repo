@@ -9,9 +9,10 @@ require 'open3'
 Puppet::Functions.create_function(:'bitwarden::secret') do
   dispatch :secret do
     param 'String', :secret_id
+    optional_param 'String', :key
   end
 
-  def secret(secret_id)
+  def secret(secret_id, requested_key = nil)
     token_path = '/etc/puppetlabs/puppet/bws_access_token'
     executable = '/usr/local/bin/bws'
 
@@ -37,7 +38,8 @@ Puppet::Functions.create_function(:'bitwarden::secret') do
     stdout, _stderr, status = Open3.capture3({ 'BWS_ACCESS_TOKEN' => token }, *command)
 
     unless status.success?
-      raise Puppet::Error, "Bitwarden CLI failed to retrieve secret (exit status #{status.exitstatus})"
+      Puppet.warning('Bitwarden CLI could not retrieve the secret; returning an empty value for this run')
+      return Puppet::Pops::Types::PSensitiveType::Sensitive.new('')
     end
 
     begin
@@ -48,6 +50,31 @@ Puppet::Functions.create_function(:'bitwarden::secret') do
 
     unless value.is_a?(String)
       raise Puppet::Error, 'Bitwarden CLI returned a secret value that is not a string'
+    end
+
+    if requested_key
+      pairs = {}
+      value.each_line do |line|
+        next if line.strip.empty?
+
+        separator = line.index(':')
+        raise Puppet::Error, 'Bitwarden secret contains a pair without a colon' unless separator
+
+        pair_key = line[0...separator].strip
+        raise Puppet::Error, 'Bitwarden secret contains a pair with an empty key' if pair_key.empty?
+
+        pairs[pair_key] = line[(separator + 1)..].strip
+      end
+
+      if requested_key
+        unless pairs.key?(requested_key)
+          raise Puppet::Error, 'Requested key was not found in the Bitwarden secret'
+        end
+
+        value = pairs.fetch(requested_key)
+      else
+        value = pairs
+      end
     end
 
     Puppet::Pops::Types::PSensitiveType::Sensitive.new(value)

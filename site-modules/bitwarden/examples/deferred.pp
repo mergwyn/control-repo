@@ -2,7 +2,10 @@
 # preprocessing disabled and order consumers after both prerequisites below.
 include profile::openvox::agent
 
-$api_token = Deferred('bitwarden::secret', ['00000000-0000-0000-0000-000000000000'])
+# Select one value from a secret stored as key/value text:
+$api_token = Deferred('bitwarden::secret', ['00000000-0000-0000-0000-000000000000', 'PLEX_TOKEN'])
+# For a secret stored as plain text, use the one-argument form instead:
+# $api_token = Deferred('bitwarden::secret', ['00000000-0000-0000-0000-000000000000'])
 
 file { '/root/example-api-token':
   ensure    => file,
