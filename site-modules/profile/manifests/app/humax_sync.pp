@@ -81,8 +81,9 @@ class profile::app::humax_sync (
   shellvar {
     default:
       ensure  => present,
+      quote   => double,
       target  => '/etc/default/humax-sync',
-      require => File['/etc/default/humax-sync'],
+      require => File['/etc/default/humax-sync', /etc/puppetlabs/puppet/bws_access_token'],
       ;
     'PLEX_TOKEN':
       value => Deferred('bitwarden::secret', [$plex_secret_id]),
@@ -96,7 +97,7 @@ class profile::app::humax_sync (
     'SONARR_ROOT_FOLDER':
       value => '/data/humax/TV',
       ;
-    'SONARR_API_KEY_NEW':
+    'SONARR_API_KEY':
       value => Deferred('bitwarden::secret', [$sonarr_secret_id, 'key_value', 'SONARR__AUTH__API_KEY']),
       ;
   }
