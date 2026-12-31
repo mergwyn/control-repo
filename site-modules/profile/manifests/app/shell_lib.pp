@@ -9,7 +9,7 @@ class profile::app::shell_lib (
   file { $dir:
     ensure => directory,
     owner  => 'root',
-    group  => 'root',
+    group  => '0',   # TODO workaround for Darwin not having a root group
     mode   => '0755',
   }
 
