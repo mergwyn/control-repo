@@ -9,11 +9,10 @@ require 'open3'
 Puppet::Functions.create_function(:'bitwarden::secret') do
   dispatch :secret do
     param 'String', :secret_id
-    optional_param "Enum['string', 'key_value']", :format
     optional_param 'String', :key
   end
 
-  def secret(secret_id, format = 'string', requested_key = nil)
+  def secret(secret_id, requested_key = nil)
     token_path = '/etc/puppetlabs/puppet/bws_access_token'
     executable = '/usr/local/bin/bws'
 
@@ -52,7 +51,7 @@ Puppet::Functions.create_function(:'bitwarden::secret') do
       raise Puppet::Error, 'Bitwarden CLI returned a secret value that is not a string'
     end
 
-    if format == 'key_value'
+    if requested_key
       pairs = {}
       value.each_line do |line|
         next if line.strip.empty?
